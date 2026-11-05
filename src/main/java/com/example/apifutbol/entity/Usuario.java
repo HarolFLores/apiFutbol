@@ -47,13 +47,9 @@ public class Usuario {
     @Column(name = "fechaRegistro")
     private LocalDateTime fechaRegistro = LocalDateTime.now();
 
-    @ManyToMany(fetch = FetchType.EAGER)
-    @JoinTable(
-            name = "usuarioRol",
-            joinColumns = @JoinColumn(name = "idUsuario"),
-            inverseJoinColumns = @JoinColumn(name = "idRol")
-    )
-    private Set<Rol> roles = new HashSet<>();
+    @Builder.Default
+    @OneToMany(mappedBy = "usuario", cascade = CascadeType.ALL, orphanRemoval = true)
+    private Set<UsuarioRol> usuarioRoles = new HashSet<>();
 
     @OneToOne(mappedBy = "usuario", cascade = CascadeType.ALL)
     private PerfilJugador perfilJugador;
