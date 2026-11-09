@@ -8,4 +8,7 @@ public interface MensajeChatEquipoService {
     Page<MensajeChatEquipo> listarMensajesPorEquipo(Long idEquipo, Pageable pageable);
     MensajeChatEquipo enviarMensaje(MensajeChatEquipo mensaje);
     void eliminarMensaje(Long idMensaje);
+
+    MensajeChatEquipo findById(Long id);
+    MensajeChatEquipo update(Long id, MensajeChatEquipo obj);
 }

@@ -3,6 +3,7 @@ package com.example.apifutbol.controller;
 import com.example.apifutbol.entity.Usuario;
 import com.example.apifutbol.service.impl.UsuarioServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -33,16 +34,19 @@ public class UsuarioController {
     }
 
     @PostMapping
+    @PreAuthorize("hasAnyRole('SUPERADMIN')")
     public ResponseEntity<Usuario> create(@RequestBody Usuario obj){
         return ResponseEntity.status(HttpStatus.CREATED).body(userSerImpl.crear(obj));
     }
 
     @PutMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SUPERADMIN')")
     public ResponseEntity<Usuario> update(@PathVariable Long id, @RequestBody Usuario obj){
         return ResponseEntity.ok(userSerImpl.update(id, obj));
     }
 
     @DeleteMapping("/{id}")
+    @PreAuthorize("hasAnyRole('SUPERADMIN')")
     public ResponseEntity<Void> delete(@PathVariable Long id){
         userSerImpl.delete(id);
         return ResponseEntity.noContent().build();

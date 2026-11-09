@@ -9,4 +9,7 @@ public interface MiembroEquipoService {
     MiembroEquipo agregarJugadorAEquipo(MiembroEquipo miembro);
     MiembroEquipo actualizarCoordenadas(Long idMiembro, BigDecimal coordX, BigDecimal coordY);
     void eliminarMiembro(Long idMiembro);
+
+    MiembroEquipo findById(Long id);
+    MiembroEquipo update(Long id, MiembroEquipo obj);
 }

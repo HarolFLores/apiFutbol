@@ -1,47 +1,54 @@
 package com.example.apifutbol.entity;
 
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import java.io.Serializable;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
 @Entity
-@Table(name = "usuarioRoles")
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+@Table(name = "usuario_roles")
 @Getter
 @Setter
-@NoArgsConstructor
+@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
 public class UsuarioRol {
 
     @EmbeddedId
+    @Builder.Default
     private UsuarioRolId id = new UsuarioRolId();
 
     @ManyToOne(fetch = FetchType.LAZY)
     @MapsId("idUsuario")
-    @JoinColumn(name = "idUsuario")
+    @JoinColumn(name = "id_usuario")
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Usuario usuario;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @MapsId("idRol")
-    @JoinColumn(name = "idRol")
+    @JoinColumn(name = "id_rol")
     private Rol rol;
 
-    @Column(name = "fechaAsignacion")
+    @Column(name = "fecha_asignacion")
+    @Builder.Default
     private LocalDateTime fechaAsignacion = LocalDateTime.now();
 
     @Embeddable
     @Getter
     @Setter
-    @NoArgsConstructor
+    @NoArgsConstructor(onConstructor_ = @JsonCreator)
     @AllArgsConstructor
     public static class UsuarioRolId implements Serializable {
 
-        @Column(name = "idUsuario")
+        @Column(name = "id_usuario")
         private Long idUsuario;
 
-        @Column(name = "idRol")
+        @Column(name = "id_rol")
         private Integer idRol;
 
         @Override

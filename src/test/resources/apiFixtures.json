@@ -1,0 +1,536 @@
+[
+  {
+    "table": "roles",
+    "route": "/roles",
+    "body": {
+      "nombre": "test"
+    },
+    "idName": "idRol",
+    "path": "$self",
+    "listPath": "",
+    "filters": []
+  },
+  {
+    "table": "usuarios",
+    "route": "/usuario",
+    "body": {
+      "nombres": "Jugador",
+      "apellidos": "Prueba",
+      "dni": "12345678",
+      "email": "api-test@example.test",
+      "telefono": "999999999",
+      "passwordHash": "hashDePrueba",
+      "tokenRecuperacion": "test",
+      "fotoPerfil": "test"
+    },
+    "idName": "idUsuario",
+    "path": "$self",
+    "listPath": "",
+    "filters": []
+  },
+  {
+    "table": "usuario_roles",
+    "route": "/usuario-roles",
+    "body": {
+      "usuario": {
+        "idUsuario": "$usuarios"
+      },
+      "rol": {
+        "idRol": "$roles"
+      }
+    },
+    "idName": "id",
+    "path": "usuario/$usuarios/rol/$roles",
+    "listPath": "usuario/$usuarios",
+    "filters": []
+  },
+  {
+    "table": "perfiles_jugador",
+    "route": "/perfiles-jugador",
+    "body": {
+      "apodo": "test",
+      "posicionPrincipal": "POR",
+      "alturaCm": 1,
+      "pesoKg": 50,
+      "fechaNacimiento": "2026-11-10",
+      "usuario": {
+        "idUsuario": "$usuarios"
+      }
+    },
+    "idName": "idUsuario",
+    "path": "$usuarios",
+    "listPath": "ranking",
+    "filters": []
+  },
+  {
+    "table": "equipos",
+    "route": "/equipos",
+    "body": {
+      "nombre": "test",
+      "abreviatura": "TEST",
+      "escudoUrl": "https://example.test/escudo.png",
+      "capitan": {
+        "idUsuario": "$usuarios"
+      }
+    },
+    "idName": "idEquipo",
+    "path": "$self",
+    "listPath": "",
+    "filters": []
+  },
+  {
+    "table": "miembros_equipo",
+    "route": "/miembros-equipo",
+    "body": {
+      "equipo": {
+        "idEquipo": "$equipos"
+      },
+      "usuario": {
+        "idUsuario": "$usuarios"
+      },
+      "dorsal": 10
+    },
+    "idName": "idMiembro",
+    "path": "$self",
+    "listPath": "equipo/$equipos",
+    "filters": []
+  },
+  {
+    "table": "mensajes_chat_equipo",
+    "route": "/mensajes-chat",
+    "body": {
+      "equipo": {
+        "idEquipo": "$equipos"
+      },
+      "remitente": {
+        "idUsuario": "$usuarios"
+      },
+      "mensaje": "test",
+      "adjuntoUrl": "test"
+    },
+    "idName": "idMensaje",
+    "path": "$self",
+    "listPath": "equipo/$equipos",
+    "filters": []
+  },
+  {
+    "table": "locales_deportivos",
+    "route": "/locales-deportivos",
+    "body": {
+      "propietario": {
+        "idUsuario": "$usuarios"
+      },
+      "nombreComercial": "test",
+      "ruc": "test",
+      "direccion": "test",
+      "latitud": 50,
+      "longitud": 50,
+      "telefonoContacto": "test",
+      "fotoPortadaUrl": "test"
+    },
+    "idName": "idLocal",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "propietario/$usuarios"
+    ]
+  },
+  {
+    "table": "canchas",
+    "route": "/canchas",
+    "body": {
+      "local": {
+        "idLocal": "$locales_deportivos"
+      },
+      "nombreCancha": "test",
+      "modalidad": "FUTBOL_5",
+      "precioBaseHora": 50
+    },
+    "idName": "idCancha",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "local/$locales_deportivos"
+    ]
+  },
+  {
+    "table": "turnos_cancha",
+    "route": "/turnos-cancha",
+    "body": {
+      "cancha": {
+        "idCancha": "$canchas"
+      },
+      "diaSemana": 1,
+      "horaInicio": "18:00:00",
+      "horaFin": "19:00:00",
+      "precioHoraTurno": 50
+    },
+    "idName": "idTurno",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "cancha/$canchas"
+    ]
+  },
+  {
+    "table": "reservas_cancha",
+    "route": "/reservas-cancha",
+    "body": {
+      "cancha": {
+        "idCancha": "$canchas"
+      },
+      "usuarioReserva": {
+        "idUsuario": "$usuarios"
+      },
+      "fechaReserva": "2026-11-10",
+      "horaInicio": "18:00:00",
+      "horaFin": "19:00:00",
+      "montoTotal": 50,
+      "codigoQrAcceso": "test"
+    },
+    "idName": "idReserva",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "cancha/$canchas",
+      "usuario-reserva/$usuarios"
+    ]
+  },
+  {
+    "table": "perfiles_arbitro",
+    "route": "/perfiles-arbitro",
+    "body": {
+      "codigoCodar": "test",
+      "tarifaPorPartido": 50,
+      "certificadoCodarUrl": "test",
+      "usuario": {
+        "idUsuario": "$usuarios"
+      }
+    },
+    "idName": "idArbitro",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "usuario/$usuarios"
+    ]
+  },
+  {
+    "table": "disponibilidad_arbitro",
+    "route": "/disponibilidad-arbitro",
+    "body": {
+      "arbitro": {
+        "idArbitro": "$perfiles_arbitro"
+      },
+      "fecha": "2026-11-10",
+      "horaInicio": "18:00:00",
+      "horaFin": "19:00:00"
+    },
+    "idName": "idDisponibilidad",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "arbitro/$perfiles_arbitro"
+    ]
+  },
+  {
+    "table": "torneos",
+    "route": "/torneos",
+    "body": {
+      "local": {
+        "idLocal": "$locales_deportivos"
+      },
+      "organizador": {
+        "idUsuario": "$usuarios"
+      },
+      "nombre": "test",
+      "descripcion": "test",
+      "modalidad": "FUTBOL_5",
+      "maxEquipos": 1,
+      "costoInscripcion": 50,
+      "premioCampeon": "test",
+      "fechaInicio": "2026-11-10",
+      "fechaFin": "2026-11-10"
+    },
+    "idName": "idTorneo",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "local/$locales_deportivos",
+      "organizador/$usuarios"
+    ]
+  },
+  {
+    "table": "inscripciones_torneo",
+    "route": "/inscripciones-torneo",
+    "body": {
+      "torneo": {
+        "idTorneo": "$torneos"
+      },
+      "equipo": {
+        "idEquipo": "$equipos"
+      },
+      "grupo": "test"
+    },
+    "idName": "idInscripcion",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "torneo/$torneos",
+      "equipo/$equipos"
+    ]
+  },
+  {
+    "table": "tabla_posiciones_torneo",
+    "route": "/tabla-posiciones-torneo",
+    "body": {
+      "torneo": {
+        "idTorneo": "$torneos"
+      },
+      "equipo": {
+        "idEquipo": "$equipos"
+      },
+      "golesFavor": 5,
+      "golesContra": 2
+    },
+    "idName": "id",
+    "path": "$torneos/$equipos",
+    "listPath": "",
+    "filters": [
+      "torneo/$torneos",
+      "equipo/$equipos"
+    ]
+  },
+  {
+    "table": "partidos",
+    "route": "/partidos",
+    "body": {
+      "creador": {
+        "idUsuario": "$usuarios"
+      },
+      "equipoLocal": {
+        "idEquipo": "$equipos"
+      },
+      "equipoVisitante": {
+        "idEquipo": "$equipos"
+      },
+      "reserva": {
+        "idReserva": "$reservas_cancha"
+      },
+      "torneo": {
+        "idTorneo": "$torneos"
+      },
+      "arbitro": {
+        "idArbitro": "$perfiles_arbitro"
+      },
+      "fechaPartido": "2026-11-10",
+      "horaPartido": "18:00:00",
+      "jugadorMvp": {
+        "idUsuario": "$usuarios"
+      }
+    },
+    "idName": "idPartido",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "creador/$usuarios",
+      "equipo-local/$equipos",
+      "equipo-visitante/$equipos",
+      "reserva/$reservas_cancha",
+      "torneo/$torneos",
+      "arbitro/$perfiles_arbitro",
+      "jugador-mvp/$usuarios"
+    ]
+  },
+  {
+    "table": "designaciones_arbitro",
+    "route": "/designaciones-arbitro",
+    "body": {
+      "partido": {
+        "idPartido": "$partidos"
+      },
+      "arbitro": {
+        "idArbitro": "$perfiles_arbitro"
+      },
+      "montoHonorario": 50
+    },
+    "idName": "idDesignacion",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "partido/$partidos",
+      "arbitro/$perfiles_arbitro"
+    ]
+  },
+  {
+    "table": "eventos_partido",
+    "route": "/eventos-partido",
+    "body": {
+      "partido": {
+        "idPartido": "$partidos"
+      },
+      "equipo": {
+        "idEquipo": "$equipos"
+      },
+      "jugadorPrincipal": {
+        "idUsuario": "$usuarios"
+      },
+      "jugadorSecundario": {
+        "idUsuario": "$usuarios"
+      },
+      "tipoEvento": "GOL",
+      "minuto": 1,
+      "observacion": "test"
+    },
+    "idName": "idEvento",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "partido/$partidos",
+      "equipo/$equipos",
+      "jugador-principal/$usuarios",
+      "jugador-secundario/$usuarios"
+    ]
+  },
+  {
+    "table": "actas_partido",
+    "route": "/actas-partido",
+    "body": {
+      "partido": {
+        "idPartido": "$partidos"
+      },
+      "arbitro": {
+        "idArbitro": "$perfiles_arbitro"
+      },
+      "golesLocalOficial": 1,
+      "golesVisitanteOficial": 1,
+      "incidencias": "test",
+      "walkoverEquipo": {
+        "idEquipo": "$equipos"
+      }
+    },
+    "idName": "idActa",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "partido/$partidos",
+      "arbitro/$perfiles_arbitro",
+      "walkover-equipo/$equipos"
+    ]
+  },
+  {
+    "table": "resenas_post_partido",
+    "route": "/resenas-post-partido",
+    "body": {
+      "partido": {
+        "idPartido": "$partidos"
+      },
+      "evaluador": {
+        "idUsuario": "$usuarios"
+      },
+      "arbitroEvaluado": {
+        "idArbitro": "$perfiles_arbitro"
+      },
+      "canchaEvaluada": {
+        "idCancha": "$canchas"
+      },
+      "equipoRivalEvaluado": {
+        "idEquipo": "$equipos"
+      },
+      "puntuacion": 1,
+      "comentario": "test"
+    },
+    "idName": "idResena",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "partido/$partidos",
+      "evaluador/$usuarios",
+      "arbitro-evaluado/$perfiles_arbitro",
+      "cancha-evaluada/$canchas",
+      "equipo-rival-evaluado/$equipos"
+    ]
+  },
+  {
+    "table": "retos_apuestas",
+    "route": "/retos-apuestas",
+    "body": {
+      "partido": {
+        "idPartido": "$partidos"
+      },
+      "creador": {
+        "idUsuario": "$usuarios"
+      },
+      "modalidadApuesta": "POZO_EQUIPO_VS_EQUIPO",
+      "montoEntrada": 50,
+      "pronosticoGanador": "LOCAL"
+    },
+    "idName": "idApuesta",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "partido/$partidos",
+      "creador/$usuarios"
+    ]
+  },
+  {
+    "table": "participantes_apuesta",
+    "route": "/participantes-apuesta",
+    "body": {
+      "apuesta": {
+        "idApuesta": "$retos_apuestas"
+      },
+      "usuario": {
+        "idUsuario": "$usuarios"
+      },
+      "eleccion": "LOCAL",
+      "montoApostado": 50
+    },
+    "idName": "idParticipacion",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "apuesta/$retos_apuestas",
+      "usuario/$usuarios"
+    ]
+  },
+  {
+    "table": "transacciones_pago",
+    "route": "/transacciones-pago",
+    "body": {
+      "usuario": {
+        "idUsuario": "$usuarios"
+      },
+      "concepto": "RESERVA_CANCHA",
+      "idReferencia": 1,
+      "monto": 50,
+      "metodoPago": "YAPE",
+      "codigoOperacionPasarela": "test",
+      "comprobanteImgUrl": "test"
+    },
+    "idName": "idTransaccion",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "usuario/$usuarios"
+    ]
+  },
+  {
+    "table": "notificaciones",
+    "route": "/notificaciones",
+    "body": {
+      "usuarioDestino": {
+        "idUsuario": "$usuarios"
+      },
+      "titulo": "test",
+      "cuerpo": "test",
+      "tipoNotificacion": "RETO_RECIBIDO",
+      "rutaNavegacion": "test"
+    },
+    "idName": "idNotificacion",
+    "path": "$self",
+    "listPath": "",
+    "filters": [
+      "usuario-destino/$usuarios"
+    ]
+  }
+]

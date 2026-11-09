@@ -10,6 +10,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.List;
 
+@Service
 public class MiembroEquipoServiceImpl implements MiembroEquipoService {
     @Autowired
     private MiembroEquipoRepository repository;
@@ -50,5 +51,24 @@ public class MiembroEquipoServiceImpl implements MiembroEquipoService {
         MiembroEquipo miembro = repository.findById(idMiembro)
                 .orElseThrow(() -> new RuntimeException("Miembro no encontrado con ID: " + idMiembro));
         repository.delete(miembro);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public MiembroEquipo findById(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Miembro de equipo no encontrado con ID: " + id));
+    }
+
+    @Transactional
+    @Override
+    public MiembroEquipo update(Long id, MiembroEquipo obj) {
+        MiembroEquipo existente = this.findById(id);
+        existente.setRolEnEquipo(obj.getRolEnEquipo());
+        existente.setDorsal(obj.getDorsal());
+        existente.setCoordX(obj.getCoordX());
+        existente.setCoordY(obj.getCoordY());
+        existente.setEstadoMembresia(obj.getEstadoMembresia());
+        return repository.save(existente);
     }
 }

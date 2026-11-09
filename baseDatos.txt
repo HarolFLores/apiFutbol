@@ -1,0 +1,458 @@
+CREATE DATABASE IF NOT EXISTS bd_futbulero CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE bd_futbulero;
+
+-- =========================================================================
+-- MÓDULO 1: AUTENTICACIÓN, USUARIOS Y PERFILES (Auth, Profile, FifaCard)
+-- =========================================================================
+
+CREATE TABLE roles (
+    id_rol INT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(30) NOT NULL UNIQUE -- 'JUGADOR', 'ADMIN_CANCHA', 'ARBITRO', 'SUPERADMIN'
+);
+
+CREATE TABLE usuarios (
+    id_usuario BIGINT AUTO_INCREMENT PRIMARY KEY,
+    nombres VARCHAR(100) NOT NULL,
+    apellidos VARCHAR(100) NOT NULL,
+    dni VARCHAR(15) UNIQUE,
+    email VARCHAR(120) NOT NULL UNIQUE,
+    telefono VARCHAR(20),
+    password_hash VARCHAR(255) NOT NULL,
+    foto_perfil_url VARCHAR(500),
+    estado ENUM('ACTIVO', 'SUSPENDIDO', 'ELIMINADO') DEFAULT 'ACTIVO',
+    token_recuperacion VARCHAR(255) NULL,
+    expiracion_token DATETIME NULL,
+    fecha_registro DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- Relación N:M para que un usuario pueda ser Jugador y Árbitro o Dueño de cancha a la vez
+CREATE TABLE usuario_roles (
+    id_usuario BIGINT NOT NULL,
+    id_rol INT NOT NULL,
+    fecha_asignacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id_usuario, id_rol),
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE,
+    FOREIGN KEY (id_rol) REFERENCES roles(id_rol) ON DELETE RESTRICT
+);
+
+CREATE TABLE perfiles_jugador (
+    id_usuario BIGINT PRIMARY KEY,
+    apodo VARCHAR(50),
+    posicion_principal ENUM('POR', 'DEF', 'MC', 'DEL') NOT NULL,
+    pierna_habil ENUM('DERECHA', 'IZQUIERDA', 'AMBIDIESTRO') DEFAULT 'DERECHA',
+    altura_cm INT,
+    peso_kg DECIMAL(5,2),
+    fecha_nacimiento DATE,
+    partidos_jugados INT DEFAULT 0,
+    goles_totales INT DEFAULT 0,
+    asistencias_totales INT DEFAULT 0,
+    mvp_ganados INT DEFAULT 0,
+    puntos_ranking INT DEFAULT 1000, -- Base ELO para RankingsScreen
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+-- Estadísticas para FifaCard.kt y PlayerCardScreen.kt
+CREATE TABLE cartas_fifa (
+    id_carta BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_usuario BIGINT NOT NULL UNIQUE,
+    media_ovr INT NOT NULL DEFAULT 60 CHECK (media_ovr BETWEEN 1 AND 99),
+    ritmo_pac INT NOT NULL DEFAULT 60 CHECK (ritmo_pac BETWEEN 1 AND 99),
+    tiro_sho INT NOT NULL DEFAULT 60 CHECK (tiro_sho BETWEEN 1 AND 99),
+    pase_pas INT NOT NULL DEFAULT 60 CHECK (pase_pas BETWEEN 1 AND 99),
+    regate_dri INT NOT NULL DEFAULT 60 CHECK (regate_dri BETWEEN 1 AND 99),
+    defensa_def INT NOT NULL DEFAULT 60 CHECK (defensa_def BETWEEN 1 AND 99),
+    fisico_phy INT NOT NULL DEFAULT 60 CHECK (fisico_phy BETWEEN 1 AND 99),
+    tipo_carta ENUM('BRONCE', 'PLATA', 'ORO', 'IF_TOTW', 'LEYENDA') DEFAULT 'BRONCE',
+    ultima_actualizacion DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+-- =========================================================================
+-- MÓDULO 2: EQUIPOS, PIZARRA 2D Y CHAT (Teams, SoccerPitch2D, TeamChat)
+-- =========================================================================
+
+CREATE TABLE equipos (
+    id_equipo BIGINT AUTO_INCREMENT PRIMARY KEY,
+    nombre VARCHAR(100) NOT NULL,
+    abreviatura VARCHAR(5),
+    escudo_url VARCHAR(500),
+    id_capitan BIGINT NOT NULL,
+    formacion_predeterminada VARCHAR(20) DEFAULT '1-2-2-1', -- Ej: Fútbol 6 o Fútbol 7
+    puntos_ranking_equipo INT DEFAULT 1000,
+    partidos_ganados INT DEFAULT 0,
+    partidos_empatados INT DEFAULT 0,
+    partidos_perdidos INT DEFAULT 0,
+    fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_capitan) REFERENCES usuarios(id_usuario)
+);
+
+CREATE TABLE miembros_equipo (
+    id_miembro BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_equipo BIGINT NOT NULL,
+    id_usuario BIGINT NOT NULL,
+    rol_en_equipo ENUM('CAPITAN', 'SUBCAPITAN', 'TITULAR', 'SUPLENTE') DEFAULT 'TITULAR',
+    dorsal INT,
+    -- Coordenadas normalizadas (0.0 a 1.0) para renderizar en SoccerPitch2D.kt
+    coord_x DECIMAL(5,4) DEFAULT 0.5000,
+    coord_y DECIMAL(5,4) DEFAULT 0.5000,
+    estado_membresia ENUM('PENDIENTE', 'ACTIVO', 'INACTIVO') DEFAULT 'ACTIVO',
+    fecha_ingreso DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_equipo_usuario (id_equipo, id_usuario),
+    FOREIGN KEY (id_equipo) REFERENCES equipos(id_equipo) ON DELETE CASCADE,
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+CREATE TABLE mensajes_chat_equipo (
+    id_mensaje BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_equipo BIGINT NOT NULL,
+    id_remitente BIGINT NOT NULL,
+    mensaje TEXT NOT NULL,
+    tipo_mensaje ENUM('TEXTO', 'IMAGEN', 'SISTEMA_ALINEACION') DEFAULT 'TEXTO',
+    adjunto_url VARCHAR(500) NULL,
+    fecha_envio DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_equipo) REFERENCES equipos(id_equipo) ON DELETE CASCADE,
+    FOREIGN KEY (id_remitente) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+-- =========================================================================
+-- MÓDULO 3: GESTIÓN DE CANCHAS, TURNOS Y RESERVAS (Courts)
+-- =========================================================================
+
+CREATE TABLE locales_deportivos (
+    id_local BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_propietario BIGINT NOT NULL,
+    nombre_comercial VARCHAR(150) NOT NULL,
+    ruc VARCHAR(15),
+    direccion VARCHAR(255) NOT NULL,
+    latitud DECIMAL(10,8),
+    longitud DECIMAL(11,8),
+    telefono_contacto VARCHAR(20),
+    tiene_estacionamiento BOOLEAN DEFAULT FALSE,
+    tiene_duchas BOOLEAN DEFAULT FALSE,
+    tiene_kiosco BOOLEAN DEFAULT TRUE,
+    foto_portada_url VARCHAR(500),
+    calificacion_promedio DECIMAL(3,2) DEFAULT 5.00,
+    estado ENUM('ACTIVO', 'MANTENIMIENTO', 'INACTIVO') DEFAULT 'ACTIVO',
+    FOREIGN KEY (id_propietario) REFERENCES usuarios(id_usuario)
+);
+
+CREATE TABLE canchas (
+    id_cancha BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_local BIGINT NOT NULL,
+    nombre_cancha VARCHAR(80) NOT NULL, -- Ej: 'Cancha 1 - Monumental'
+    modalidad ENUM('FUTBOL_5', 'FUTBOL_6', 'FUTBOL_7', 'FUTBOL_8', 'FUTBOL_11') NOT NULL,
+    tipo_superficie ENUM('SINTETICO', 'GRASS_NATURAL', 'LOZA_CEMENTO') DEFAULT 'SINTETICO',
+    techada BOOLEAN DEFAULT FALSE,
+    precio_base_hora DECIMAL(8,2) NOT NULL,
+    estado ENUM('DISPONIBLE', 'MANTENIMIENTO', 'INACTIVA') DEFAULT 'DISPONIBLE',
+    FOREIGN KEY (id_local) REFERENCES locales_deportivos(id_local) ON DELETE CASCADE
+);
+
+-- Soporta CourtShiftsTab.kt (Configuración de turnos de día/noche y precios por día)
+CREATE TABLE turnos_cancha (
+    id_turno BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_cancha BIGINT NOT NULL,
+    dia_semana TINYINT NOT NULL CHECK (dia_semana BETWEEN 1 AND 7), -- 1=Lunes, 7=Domingo
+    hora_inicio TIME NOT NULL,
+    hora_fin TIME NOT NULL,
+    precio_hora_turno DECIMAL(8,2) NOT NULL, -- Permite tarifa nocturna más cara
+    disponible BOOLEAN DEFAULT TRUE,
+    FOREIGN KEY (id_cancha) REFERENCES canchas(id_cancha) ON DELETE CASCADE
+);
+
+CREATE TABLE reservas_cancha (
+    id_reserva BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_cancha BIGINT NOT NULL,
+    id_usuario_reserva BIGINT NOT NULL,
+    fecha_reserva DATE NOT NULL,
+    hora_inicio TIME NOT NULL,
+    hora_fin TIME NOT NULL,
+    monto_total DECIMAL(8,2) NOT NULL,
+    monto_adelanto DECIMAL(8,2) DEFAULT 0.00,
+    estado_reserva ENUM('PENDIENTE_PAGO', 'CONFIRMADA', 'EN_CURSO', 'COMPLETADA', 'CANCELADA') DEFAULT 'PENDIENTE_PAGO',
+    codigo_qr_acceso VARCHAR(100) UNIQUE,
+    fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_cancha_horario (id_cancha, fecha_reserva, hora_inicio),
+    FOREIGN KEY (id_cancha) REFERENCES canchas(id_cancha),
+    FOREIGN KEY (id_usuario_reserva) REFERENCES usuarios(id_usuario)
+);
+
+-- =========================================================================
+-- MÓDULO 4: PORTAL DE ÁRBITROS (Referees: CODAR, Agenda, Actas, Honorarios)
+-- =========================================================================
+
+CREATE TABLE perfiles_arbitro (
+    id_arbitro BIGINT PRIMARY KEY, -- Mismo id_usuario
+    codigo_codar VARCHAR(50) UNIQUE, -- Para RefereeCodarTab.kt
+    categoria_codar ENUM('PRIMERA', 'SEGUNDA', 'TERCERA', 'ASPIRANTE', 'AMATEUR') DEFAULT 'AMATEUR',
+    anios_experiencia INT DEFAULT 0,
+    tarifa_por_partido DECIMAL(8,2) NOT NULL,
+    certificado_codar_url VARCHAR(500),
+    verificado_codar BOOLEAN DEFAULT FALSE,
+    calificacion_promedio DECIMAL(3,2) DEFAULT 5.00,
+    partidos_arbitrados INT DEFAULT 0,
+    FOREIGN KEY (id_arbitro) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+-- Para RefereeAgendaTab.kt
+CREATE TABLE disponibilidad_arbitro (
+    id_disponibilidad BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_arbitro BIGINT NOT NULL,
+    fecha DATE NOT NULL,
+    hora_inicio TIME NOT NULL,
+    hora_fin TIME NOT NULL,
+    estado ENUM('LIBRE', 'OCUPADO', 'NO_DISPONIBLE') DEFAULT 'LIBRE',
+    FOREIGN KEY (id_arbitro) REFERENCES perfiles_arbitro(id_arbitro) ON DELETE CASCADE
+);
+
+-- =========================================================================
+-- MÓDULO 5: TORNEOS (TournamentsScreen, CourtTournamentsTab)
+-- =========================================================================
+
+CREATE TABLE torneos (
+    id_torneo BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_local BIGINT NOT NULL,
+    id_organizador BIGINT NOT NULL,
+    nombre VARCHAR(150) NOT NULL,
+    descripcion TEXT,
+    modalidad ENUM('FUTBOL_5', 'FUTBOL_6', 'FUTBOL_7', 'FUTBOL_8', 'FUTBOL_11') NOT NULL,
+    formato ENUM('LIGA', 'ELIMINATORIA', 'GRUPOS_Y_PLAYOFF') DEFAULT 'GRUPOS_Y_PLAYOFF',
+    max_equipos INT NOT NULL,
+    costo_inscripcion DECIMAL(8,2) NOT NULL,
+    premio_campeon VARCHAR(255),
+    fecha_inicio DATE NOT NULL,
+    fecha_fin DATE,
+    estado ENUM('INSCRIPCIONES_ABIERTAS', 'EN_CURSO', 'FINALIZADO', 'CANCELADO') DEFAULT 'INSCRIPCIONES_ABIERTAS',
+    FOREIGN KEY (id_local) REFERENCES locales_deportivos(id_local),
+    FOREIGN KEY (id_organizador) REFERENCES usuarios(id_usuario)
+);
+
+CREATE TABLE inscripciones_torneo (
+    id_inscripcion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_torneo BIGINT NOT NULL,
+    id_equipo BIGINT NOT NULL,
+    grupo VARCHAR(10) NULL, -- Ej: 'Grupo A'
+    estado_pago ENUM('PENDIENTE', 'PAGADO', 'RECHAZADO') DEFAULT 'PENDIENTE',
+    estado_inscripcion ENUM('SOLICITADA', 'APROBADA', 'DESCALIFICADO') DEFAULT 'SOLICITADA',
+    fecha_inscripcion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_torneo_equipo (id_torneo, id_equipo),
+    FOREIGN KEY (id_torneo) REFERENCES torneos(id_torneo) ON DELETE CASCADE,
+    FOREIGN KEY (id_equipo) REFERENCES equipos(id_equipo) ON DELETE CASCADE
+);
+
+CREATE TABLE tabla_posiciones_torneo (
+    id_torneo BIGINT NOT NULL,
+    id_equipo BIGINT NOT NULL,
+    partidos_jugados INT DEFAULT 0,
+    ganados INT DEFAULT 0,
+    empatados INT DEFAULT 0,
+    perdidos INT DEFAULT 0,
+    goles_favor INT DEFAULT 0,
+    goles_contra INT DEFAULT 0,
+    diferencia_goles INT AS (goles_favor - goles_contra) STORED,
+    puntos INT DEFAULT 0,
+    PRIMARY KEY (id_torneo, id_equipo),
+    FOREIGN KEY (id_torneo) REFERENCES torneos(id_torneo) ON DELETE CASCADE,
+    FOREIGN KEY (id_equipo) REFERENCES equipos(id_equipo) ON DELETE CASCADE
+);
+
+-- =========================================================================
+-- MÓDULO 6: PARTIDOS, MARCADOR EN VIVO Y ACTAS (Matches, LiveScore, Actas)
+-- =========================================================================
+
+CREATE TABLE partidos (
+    id_partido BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_creador BIGINT NOT NULL,
+    id_equipo_local BIGINT NOT NULL,
+    id_equipo_visitante BIGINT NULL, -- NULL si es un reto abierto buscando rival (SearchMatchScreen)
+    id_reserva BIGINT NULL,          -- Vincula con la cancha alquilada
+    id_torneo BIGINT NULL,           -- NULL si es partido amistoso / reto libre
+    id_arbitro BIGINT NULL,          -- Árbitro asignado
+    tipo_partido ENUM('AMISTOSO', 'RETO_APUESTA', 'TORNEO') DEFAULT 'AMISTOSO',
+    fecha_partido DATE NOT NULL,
+    hora_partido TIME NOT NULL,
+    goles_local INT DEFAULT 0,
+    goles_visitante INT DEFAULT 0,
+    estado_partido ENUM('BUSCANDO_RIVAL', 'PROGRAMADO', 'EN_VIVO_1T', 'ENTRETIEMPO', 'EN_VIVO_2T', 'FINALIZADO', 'SUSPENDIDO') DEFAULT 'BUSCANDO_RIVAL',
+    id_jugador_mvp BIGINT NULL,
+    fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_creador) REFERENCES usuarios(id_usuario),
+    FOREIGN KEY (id_equipo_local) REFERENCES equipos(id_equipo),
+    FOREIGN KEY (id_equipo_visitante) REFERENCES equipos(id_equipo),
+    FOREIGN KEY (id_reserva) REFERENCES reservas_cancha(id_reserva),
+    FOREIGN KEY (id_torneo) REFERENCES torneos(id_torneo),
+    FOREIGN KEY (id_arbitro) REFERENCES perfiles_arbitro(id_arbitro),
+    FOREIGN KEY (id_jugador_mvp) REFERENCES usuarios(id_usuario)
+);
+
+-- Para RefereeHonorariosTab.kt y gestión de designaciones
+CREATE TABLE designaciones_arbitro (
+    id_designacion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_partido BIGINT NOT NULL UNIQUE,
+    id_arbitro BIGINT NOT NULL,
+    monto_honorario DECIMAL(8,2) NOT NULL,
+    estado_aceptacion ENUM('SOLICITADO', 'ACEPTADO', 'RECHAZADO') DEFAULT 'SOLICITADO',
+    estado_pago_honorario ENUM('PENDIENTE', 'RETENIDO_APP', 'LIBERADO_PAGADO') DEFAULT 'PENDIENTE',
+    fecha_pago DATETIME NULL,
+    FOREIGN KEY (id_partido) REFERENCES partidos(id_partido) ON DELETE CASCADE,
+    FOREIGN KEY (id_arbitro) REFERENCES perfiles_arbitro(id_arbitro)
+);
+
+-- Para LiveScoreScreen.kt (Minuto a minuto en tiempo real)
+CREATE TABLE eventos_partido (
+    id_evento BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_partido BIGINT NOT NULL,
+    id_equipo BIGINT NOT NULL,
+    id_jugador_principal BIGINT NOT NULL, -- Quien anota o recibe tarjeta
+    id_jugador_secundario BIGINT NULL,    -- Quien da la asistencia o jugador que entra en cambio
+    tipo_evento ENUM('GOL', 'GOL_PENAL', 'AUTOGOL', 'TARJETA_AMARILLA', 'TARJETA_ROJA', 'CAMBIO') NOT NULL,
+    minuto INT NOT NULL,
+    observacion VARCHAR(255) NULL,
+    timestamp_evento DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_partido) REFERENCES partidos(id_partido) ON DELETE CASCADE,
+    FOREIGN KEY (id_equipo) REFERENCES equipos(id_equipo),
+    FOREIGN KEY (id_jugador_principal) REFERENCES usuarios(id_usuario),
+    FOREIGN KEY (id_jugador_secundario) REFERENCES usuarios(id_usuario)
+);
+
+-- Para RefereeActasTab.kt (Informe arbitral oficial que cierra el partido)
+CREATE TABLE actas_partido (
+    id_acta BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_partido BIGINT NOT NULL UNIQUE,
+    id_arbitro BIGINT NOT NULL,
+    goles_local_oficial INT NOT NULL,
+    goles_visitante_oficial INT NOT NULL,
+    incidencias TEXT, -- Reporte de conducta, agresiones o reclamos
+    walkover_equipo_id BIGINT NULL, -- Si un equipo no se presentó
+    firmado_capitan_local BOOLEAN DEFAULT FALSE,
+    firmado_capitan_visitante BOOLEAN DEFAULT FALSE,
+    fecha_emision DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_partido) REFERENCES partidos(id_partido) ON DELETE CASCADE,
+    FOREIGN KEY (id_arbitro) REFERENCES perfiles_arbitro(id_arbitro),
+    FOREIGN KEY (walkover_equipo_id) REFERENCES equipos(id_equipo)
+);
+
+-- Para PostMatchReviewScreen.kt
+CREATE TABLE resenas_post_partido (
+    id_resena BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_partido BIGINT NOT NULL,
+    id_evaluador BIGINT NOT NULL,
+    id_arbitro_evaluado BIGINT NULL,
+    id_cancha_evaluada BIGINT NULL,
+    id_equipo_rival_evaluado BIGINT NULL,
+    puntuacion TINYINT NOT NULL CHECK (puntuacion BETWEEN 1 AND 5),
+    comentario VARCHAR(500),
+    fecha_resena DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_partido) REFERENCES partidos(id_partido) ON DELETE CASCADE,
+    FOREIGN KEY (id_evaluador) REFERENCES usuarios(id_usuario),
+    FOREIGN KEY (id_arbitro_evaluado) REFERENCES perfiles_arbitro(id_arbitro),
+    FOREIGN KEY (id_cancha_evaluada) REFERENCES canchas(id_cancha),
+    FOREIGN KEY (id_equipo_rival_evaluado) REFERENCES equipos(id_equipo)
+);
+
+-- =========================================================================
+-- MÓDULO 7: APUESTAS Y RETOS (BetsHubScreen.kt)
+-- =========================================================================
+
+CREATE TABLE retos_apuestas (
+    id_apuesta BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_partido BIGINT NOT NULL,
+    id_creador BIGINT NOT NULL,
+    modalidad_apuesta ENUM('POZO_EQUIPO_VS_EQUIPO', 'EL_PERDEDOR_PAGA_CANCHA', 'APUESTA_PUBLICA') NOT NULL,
+    monto_entrada DECIMAL(8,2) NOT NULL,
+    pozo_total_acumulado DECIMAL(10,2) DEFAULT 0.00,
+    comision_plataforma DECIMAL(5,2) DEFAULT 5.00, -- % que gana la app
+    pronostico_ganador ENUM('LOCAL', 'EMPATE', 'VISITANTE') NULL,
+    estado_apuesta ENUM('ABIERTA', 'BLOQUEADA_EN_JUEGO', 'LIQUIDADA', 'ANULADA') DEFAULT 'ABIERTA',
+    fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_partido) REFERENCES partidos(id_partido) ON DELETE CASCADE,
+    FOREIGN KEY (id_creador) REFERENCES usuarios(id_usuario)
+);
+
+CREATE TABLE participantes_apuesta (
+    id_participacion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_apuesta BIGINT NOT NULL,
+    id_usuario BIGINT NOT NULL,
+    eleccion ENUM('LOCAL', 'EMPATE', 'VISITANTE') NOT NULL,
+    monto_apostado DECIMAL(8,2) NOT NULL,
+    ganancia_obtenida DECIMAL(10,2) DEFAULT 0.00,
+    fecha_participacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_apuesta) REFERENCES retos_apuestas(id_apuesta) ON DELETE CASCADE,
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario)
+);
+
+-- =========================================================================
+-- MÓDULO 8: PAGOS Y NOTIFICACIONES (PaymentScreen, NotificationsScreen)
+-- =========================================================================
+
+CREATE TABLE transacciones_pago (
+    id_transaccion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_usuario BIGINT NOT NULL,
+    concepto ENUM('RESERVA_CANCHA', 'HONORARIO_ARBITRO', 'INSCRIPCION_TORNEO', 'ENTRADA_APUESTA', 'RETIRO_FONDOS') NOT NULL,
+    id_referencia BIGINT NOT NULL, -- ID polimórfico controlado por lógica de negocio (id_reserva, id_torneo, etc.)
+    monto DECIMAL(10,2) NOT NULL,
+    metodo_pago ENUM('YAPE', 'PLIN', 'TARJETA', 'SALDO_BILLETERA_APP', 'EFECTIVO') NOT NULL,
+    codigo_operacion_pasarela VARCHAR(100),
+    comprobante_img_url VARCHAR(500) NULL, -- Por si suben captura de Yape
+    estado_transaccion ENUM('PENDIENTE', 'APROBADO', 'RECHAZADO', 'REEMBOLSADO') DEFAULT 'PENDIENTE',
+    fecha_transaccion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario)
+);
+
+CREATE TABLE notificaciones (
+    id_notificacion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_usuario_destino BIGINT NOT NULL,
+    titulo VARCHAR(120) NOT NULL,
+    cuerpo VARCHAR(500) NOT NULL,
+    tipo_notificacion ENUM('RETO_RECIBIDO', 'RESERVA_CONFIRMADA', 'DESIGNACION_ARBITRAL', 'GOL_EN_VIVO', 'PAGO_RECIBIDO', 'SISTEMA') NOT NULL,
+    ruta_navegacion VARCHAR(150) NULL, -- Deep link interno para NavGraph.kt (ej. 'match_detail/45')
+    leido BOOLEAN DEFAULT FALSE,
+    fecha_creacion DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (id_usuario_destino) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+-- =========================================================================
+-- ÍNDICES DE RENDIMIENTO PARA BÚSQUEDAS FRECUENTES
+-- =========================================================================
+CREATE INDEX idx_partidos_estado_fecha ON partidos(estado_partido, fecha_partido);
+CREATE INDEX idx_reservas_fecha_estado ON reservas_cancha(fecha_reserva, estado_reserva);
+CREATE INDEX idx_notificaciones_usuario_leido ON notificaciones(id_usuario_destino, leido);
+CREATE INDEX idx_ranking_jugadores ON perfiles_jugador(puntos_ranking DESC);
+CREATE INDEX idx_ranking_equipos ON equipos(puntos_ranking_equipo DESC);
+
+-- Roles iniciales de ChocoFulbo. La primera cuenta SUPERADMIN debe asignarse
+-- manualmente a un usuario de confianza; nunca se concede desde el registro.
+INSERT IGNORE INTO roles (nombre) VALUES
+    ('JUGADOR_LIBRE'),
+    ('JUGADOR_CON_EQUIPO'),
+    ('CAPITAN'),
+    ('ARBITRO'),
+    ('ADMIN_CANCHA'),
+    ('SUPERADMIN');
+
+ALTER TABLE usuarios
+    ADD COLUMN email_verificado BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS verificaciones_usuario (
+    id_verificacion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_usuario BIGINT NOT NULL,
+    proposito ENUM('REGISTRO', 'INICIO_SESION') NOT NULL,
+    codigo_hash CHAR(64) NOT NULL,
+    fecha_expiracion DATETIME NOT NULL,
+    intentos INT NOT NULL DEFAULT 0,
+    usado_en DATETIME NULL,
+    fecha_creacion DATETIME NOT NULL,
+    INDEX idx_verificacion_usuario_estado (id_usuario, proposito, usado_en, fecha_creacion),
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS sesiones_usuario (
+    id_sesion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_usuario BIGINT NOT NULL,
+    refresh_token_hash CHAR(64) NOT NULL UNIQUE,
+    fecha_expiracion DATETIME NOT NULL,
+    revocado_en DATETIME NULL,
+    fecha_creacion DATETIME NOT NULL,
+    INDEX idx_sesion_usuario_expiracion (id_usuario, fecha_expiracion),
+    FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
+);

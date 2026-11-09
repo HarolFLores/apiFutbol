@@ -3,6 +3,7 @@ package com.example.apifutbol.controller;
 import com.example.apifutbol.entity.PerfilJugador;
 import com.example.apifutbol.service.impl.PerfilJugadorServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -31,7 +32,21 @@ public class PerfilJugadorController {
     }
 
     @PutMapping("/{idUsuario}")
+    @PreAuthorize("hasAnyRole('JUGADOR_LIBRE','JUGADOR_CON_EQUIPO','CAPITAN')")
     public ResponseEntity<PerfilJugador> update(@PathVariable Long idUsuario, @RequestBody PerfilJugador obj) {
         return ResponseEntity.ok(service.update(idUsuario, obj));
+    }
+
+    @PostMapping
+    @PreAuthorize("hasAnyRole('JUGADOR_LIBRE','JUGADOR_CON_EQUIPO','CAPITAN')")
+    public ResponseEntity<PerfilJugador> create(@RequestBody PerfilJugador obj) {
+        return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(service.create(obj));
+    }
+
+    @DeleteMapping("/{idUsuario}")
+    @PreAuthorize("hasAnyRole('JUGADOR_LIBRE','JUGADOR_CON_EQUIPO','CAPITAN')")
+    public ResponseEntity<Void> delete(@PathVariable Long idUsuario) {
+        service.delete(idUsuario);
+        return ResponseEntity.noContent().build();
     }
 }

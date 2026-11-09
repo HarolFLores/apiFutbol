@@ -2,42 +2,47 @@ package com.example.apifutbol.entity;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.*;
+import com.fasterxml.jackson.annotation.JsonCreator;
 
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "mensajesChatEquipo")
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+@Table(name = "mensajes_chat_equipo")
 @Getter
 @Setter
-@NoArgsConstructor
+@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
 public class MensajeChatEquipo {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "idMensaje")
+    @Column(name = "id_mensaje")
     private Long idMensaje;
 
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "idEquipo", nullable = false)
+    @JoinColumn(name = "id_equipo", nullable = false)
     private Equipo equipo;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "idRemitente", nullable = false)
+    @JoinColumn(name = "id_remitente", nullable = false)
     private Usuario remitente;
 
     @Column(nullable = false, columnDefinition = "TEXT")
     private String mensaje;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "tipoMensaje", length = 30)
+    @Column(name = "tipo_mensaje", length = 30)
+    @Builder.Default
     private TipoMensaje tipoMensaje = TipoMensaje.TEXTO;
 
-    @Column(name = "adjuntoUrl", length = 500)
+    @Column(name = "adjunto_url", length = 500)
     private String adjuntoUrl;
 
-    @Column(name = "fechaEnvio")
+    @Column(name = "fecha_envio")
+    @Builder.Default
     private LocalDateTime fechaEnvio = LocalDateTime.now();
 
     public enum TipoMensaje {

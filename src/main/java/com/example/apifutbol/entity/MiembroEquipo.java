@@ -1,52 +1,60 @@
 package com.example.apifutbol.entity;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "miembrosEquipo", uniqueConstraints = {
-        @UniqueConstraint(columnNames = {"idEquipo", "idUsuario"})
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+@Table(name = "miembros_equipo", uniqueConstraints = {
+        @UniqueConstraint(columnNames = {"id_equipo", "id_usuario"})
 })
 @Getter
 @Setter
-@NoArgsConstructor
+@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
 public class MiembroEquipo {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    @Column(name = "idMiembro")
+    @Column(name = "id_miembro")
     private Long idMiembro;
 
-    @JsonIgnore
     @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "idEquipo", nullable = false)
+    @JoinColumn(name = "id_equipo", nullable = false)
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Equipo equipo;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "idUsuario", nullable = false)
+    @JoinColumn(name = "id_usuario", nullable = false)
     private Usuario usuario;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "rolEquipo", length = 20)
-    private RolEnEquipo rolEnEquip = RolEnEquipo.TITULAR;
+    @Column(name = "rol_en_equipo", length = 20)
+    @Builder.Default
+    private RolEnEquipo rolEnEquipo = RolEnEquipo.TITULAR;
 
     private Integer dorsal;
 
-    @Column(name = "coordX", precision = 5, scale = 4)
+    @Column(name = "coord_x", precision = 5, scale = 4)
+    @Builder.Default
     private BigDecimal coordX = new BigDecimal("0.5000");
 
-    @Column(name = "coordY", precision = 5, scale = 4)
+    @Column(name = "coord_y", precision = 5, scale = 4)
+    @Builder.Default
     private BigDecimal coordY = new BigDecimal("0.5000");
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "estadoMembresia", length = 20)
+    @Column(name = "estado_membresia", length = 20)
+    @Builder.Default
     private EstadoMembresia estadoMembresia = EstadoMembresia.ACTIVO;
 
-    @Column(name = "fechaIngreso")
+    @Column(name = "fecha_ingreso")
+    @Builder.Default
     private LocalDateTime fechaIngreso = LocalDateTime.now();
 
     public enum RolEnEquipo { CAPITAN, SUBCAPITAN, TITULAR, SUPLENTE }

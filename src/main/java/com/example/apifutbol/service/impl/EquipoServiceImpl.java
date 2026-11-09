@@ -39,7 +39,7 @@ public class EquipoServiceImpl implements EquipoService {
     public Equipo update(Long id, Equipo obj) {
         Equipo update = this.findById(id);
         update.setNombre(obj.getNombre());
-        update.setAdverviatura(obj.getAdverviatura());
+        update.setAbreviatura(obj.getAbreviatura());
         update.setEscudoUrl(obj.getEscudoUrl());
         update.setFormacionPredeterminada(obj.getFormacionPredeterminada());
         return repository.save(update);

@@ -1,62 +1,71 @@
 package com.example.apifutbol.entity;
 
-import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.persistence.*;
 import lombok.*;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonCreator;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Entity
-@Table(name = "perfilesJugador")
+@JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
+@Table(name = "perfiles_jugador")
 @Getter
 @Setter
-@NoArgsConstructor
+@NoArgsConstructor(onConstructor_ = @JsonCreator)
 @AllArgsConstructor
 @Builder
 public class PerfilJugador {
     @Id
-    @Column(name = "idUsuario")
+    @Column(name = "id_usuario")
     private Long idUsuario;
 
-    @JsonIgnore
     @OneToOne
     @MapsId
-    @JoinColumn(name = "idUsuario")
+    @JoinColumn(name = "id_usuario")
+    @JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
     private Usuario usuario;
 
     @Column(length = 50)
     private String apodo;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "posicionPrincipal", nullable = false, length = 10)
+    @Column(name = "posicion_principal", nullable = false, length = 10)
     private PosicionPrincipal posicionPrincipal;
 
     @Enumerated(EnumType.STRING)
-    @Column(name = "piernaHabil", length = 20)
+    @Column(name = "pierna_habil", length = 20)
+    @Builder.Default
     private PiernaHabil piernaHabil = PiernaHabil.DERECHA;
 
-    @Column(name = "alturaCm")
+    @Column(name = "altura_cm")
     private Integer alturaCm;
 
-    @Column(name = "pesoKg", precision = 5, scale = 2)
+    @Column(name = "peso_kg", precision = 5, scale = 2)
     private BigDecimal pesoKg;
 
-    @Column(name = "fechaNacimiento")
+    @Column(name = "fecha_nacimiento")
     private LocalDate fechaNacimiento;
 
-    @Column(name = "partidosJugados")
+    @Column(name = "partidos_jugados")
+    @Builder.Default
     private Integer partidosJugados = 0;
 
-    @Column(name = "golesTotales")
+    @Column(name = "goles_totales")
+    @Builder.Default
     private Integer golesTotales = 0;
 
-    @Column(name = "asistenciasTotales")
+    @Column(name = "asistencias_totales")
+    @Builder.Default
     private Integer asistenciasTotales = 0;
 
-    @Column(name = "mvpGanados")
+    @Column(name = "mvp_ganados")
+    @Builder.Default
     private Integer mvpGanados = 0;
 
-    @Column(name = "puntosRanking")
+    @Column(name = "puntos_ranking")
+    @Builder.Default
     private Integer puntosRanking = 1000;
 
     public enum PosicionPrincipal { POR, DEF, MC, DEL }

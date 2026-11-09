@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 
 
+@Service
 public class MensajeChatEquipoServiceImpl implements MensajeChatEquipoService {
     @Autowired
     private MensajeChatEquipoRepository repository;
@@ -35,5 +36,22 @@ public class MensajeChatEquipoServiceImpl implements MensajeChatEquipoService {
         MensajeChatEquipo mensaje = repository.findById(idMensaje)
                 .orElseThrow(() -> new RuntimeException("Mensaje no encontrado con ID: " + idMensaje));
         repository.delete(mensaje);
+    }
+
+    @Transactional(readOnly = true)
+    @Override
+    public MensajeChatEquipo findById(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new RuntimeException("Mensaje no encontrado con ID: " + id));
+    }
+
+    @Transactional
+    @Override
+    public MensajeChatEquipo update(Long id, MensajeChatEquipo obj) {
+        MensajeChatEquipo existente = this.findById(id);
+        existente.setMensaje(obj.getMensaje());
+        existente.setTipoMensaje(obj.getTipoMensaje());
+        existente.setAdjuntoUrl(obj.getAdjuntoUrl());
+        return repository.save(existente);
     }
 }

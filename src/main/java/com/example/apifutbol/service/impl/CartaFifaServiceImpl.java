@@ -2,6 +2,7 @@ package com.example.apifutbol.service.impl;
 
 import com.example.apifutbol.entity.CartaFifa;
 import com.example.apifutbol.repository.CartaFifaRepository;
+import com.example.apifutbol.repository.UsuarioRepository;
 import com.example.apifutbol.service.CartaFifaService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
@@ -15,6 +16,9 @@ import java.time.LocalDateTime;
 public class CartaFifaServiceImpl implements CartaFifaService {
     @Autowired
     private CartaFifaRepository repository;
+
+    @Autowired
+    private UsuarioRepository usuarioRepository;
 
     @Transactional(readOnly = true)
     @Override
@@ -39,6 +43,17 @@ public class CartaFifaServiceImpl implements CartaFifaService {
     @Transactional
     @Override
     public CartaFifa create(CartaFifa obj) {
+        if (obj.getUsuario() == null || obj.getUsuario().getIdUsuario() == null) {
+            throw new IllegalArgumentException("Debe indicar usuario.");
+        }
+        Long idUsuario = obj.getUsuario().getIdUsuario();
+        if (repository.findByUsuario_IdUsuario(idUsuario).isPresent()) {
+            throw new IllegalArgumentException("El usuario ya tiene una carta FIFA.");
+        }
+        obj.setUsuario(usuarioRepository.findById(idUsuario)
+                .orElseThrow(() -> new IllegalArgumentException("Usuario no encontrado.")));
+        obj.setIdCarta(null);
+        obj.getUsuario().setCartaFifa(obj);
         obj.setUltimaActualizacion(LocalDateTime.now());
         return repository.save(obj);
     }
@@ -65,6 +80,7 @@ public class CartaFifaServiceImpl implements CartaFifaService {
     @Override
     public void delete(Long id) {
         CartaFifa carta = this.findById(id);
+        carta.getUsuario().setCartaFifa(null);
         repository.delete(carta);
     }
 }
