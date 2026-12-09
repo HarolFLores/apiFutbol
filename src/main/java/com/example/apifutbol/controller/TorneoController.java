@@ -37,7 +37,7 @@ public class TorneoController {
     private EquipoServiceImpl equipoService;
 
     @PostMapping(value = "/recompensas/imagen", consumes = "multipart/form-data")
-    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<java.util.Map<String, String>> uploadRewardImage(@RequestPart("file") MultipartFile file) {
         String key = mediaStorage.saveTournamentRewardImage(file);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -61,7 +61,7 @@ public class TorneoController {
             @RequestParam(value = "limit", defaultValue = "100") int pageSize) {
         Long ownerId = Long.valueOf(jwt.getSubject());
         Long venueId = localRepository.findFirstByPropietario_IdUsuarioAndEstadoOrderByIdLocalAsc(
-                ownerId, com.example.apifutbol.entity.LocalDeportivo.Estado.ACTIVO)
+                        ownerId, com.example.apifutbol.entity.LocalDeportivo.Estado.ACTIVO)
                 .orElseThrow(() -> new IllegalArgumentException("No hay una sede registrada para esta cuenta."))
                 .getIdLocal();
         return ResponseEntity.ok(service.listarTodosPorLocal(venueId, PageRequest.of(Math.max(0, pageNumber),
@@ -78,13 +78,15 @@ public class TorneoController {
             boolean venueOwner = userId != null && tournament.getLocal() != null
                     && tournament.getLocal().getPropietario() != null
                     && userId.equals(tournament.getLocal().getPropietario().getIdUsuario());
-            if (!organizer && !venueOwner) throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Torneo no encontrado.");
+            if (!organizer && !venueOwner) {
+                throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Torneo no encontrado.");
+            }
         }
         return ResponseEntity.ok(tournament);
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Torneo> create(@AuthenticationPrincipal Jwt jwt, @RequestBody Torneo obj) {
         Long userId = Long.valueOf(jwt.getSubject());
         if (obj.getOrganizador() == null || !userId.equals(obj.getOrganizador().getIdUsuario())) {
@@ -93,15 +95,14 @@ public class TorneoController {
         java.util.List<String> roles = jwt.getClaimAsStringList("roles");
         boolean isFieldAdmin = roles != null && roles.contains("ADMIN_CANCHA");
         boolean captainRequest = !isFieldAdmin;
-        if (captainRequest
-                && !equipoService.hasCompleteTeam(userId)) {
+        if (captainRequest && !equipoService.hasCompleteTeam(userId)) {
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,
                     "Para crear un torneo, tu equipo debe estar completo.");
         }
         obj.setEstadoAprobacion(captainRequest ? Torneo.EstadoAprobacion.PENDIENTE : Torneo.EstadoAprobacion.APROBADO);
-        if (roles != null && roles.contains("ADMIN_CANCHA") &&
+        if (isFieldAdmin &&
                 localRepository.findFirstByPropietario_IdUsuarioAndEstadoOrderByIdLocalAsc(
-                        userId, com.example.apifutbol.entity.LocalDeportivo.Estado.ACTIVO)
+                                userId, com.example.apifutbol.entity.LocalDeportivo.Estado.ACTIVO)
                         .filter(local -> obj.getLocal() != null && local.getIdLocal().equals(obj.getLocal().getIdLocal()))
                         .isEmpty()) {
             throw new org.springframework.security.access.AccessDeniedException("Solo puedes publicar torneos en tu sede.");
@@ -112,13 +113,13 @@ public class TorneoController {
     @PutMapping("/{id}/decision-sede")
     @PreAuthorize("hasRole('ADMIN_CANCHA')")
     public ResponseEntity<Torneo> decideVenueApproval(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
-            @RequestBody VenueApprovalDecision request) {
+                                                      @RequestBody VenueApprovalDecision request) {
         return ResponseEntity.ok(service.decideVenueApproval(Long.valueOf(jwt.getSubject()), id,
                 request == null ? null : request.decision()));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Torneo> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id, @RequestBody Torneo obj) {
         Long actorId = Long.valueOf(jwt.getSubject());
         boolean fieldAdmin = jwt.getClaimAsStringList("roles") != null && jwt.getClaimAsStringList("roles").contains("ADMIN_CANCHA");
@@ -126,7 +127,7 @@ public class TorneoController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         Long actorId = Long.valueOf(jwt.getSubject());
         boolean fieldAdmin = jwt.getClaimAsStringList("roles") != null && jwt.getClaimAsStringList("roles").contains("ADMIN_CANCHA");
