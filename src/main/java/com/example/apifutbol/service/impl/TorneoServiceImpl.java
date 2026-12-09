@@ -225,18 +225,22 @@ public class TorneoServiceImpl implements TorneoService {
     @Transactional
     public void cancelOwned(Long actorId, Long id, boolean fieldAdmin) {
         Torneo current = findById(id);
-        if (current.getOrganizador() == null || !actorId.equals(current.getOrganizador().getIdUsuario())) {
-            throw new org.springframework.security.access.AccessDeniedException("Solo el organizador puede cancelar este torneo.");
-        }
-        if (fieldAdmin && (current.getLocal().getPropietario() == null
-                || !actorId.equals(current.getLocal().getPropietario().getIdUsuario()))) {
-            throw new org.springframework.security.access.AccessDeniedException("Solo puedes cancelar torneos de tu sede.");
+        boolean isOrganizer = current.getOrganizador() != null
+                && actorId.equals(current.getOrganizador().getIdUsuario());
+        boolean isVenueOwner = current.getLocal() != null
+                && current.getLocal().getPropietario() != null
+                && actorId.equals(current.getLocal().getPropietario().getIdUsuario());
+
+        if (!isOrganizer && !isVenueOwner) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Solo el organizador o el dueño de la sede pueden eliminar este torneo.");
         }
         if (current.getEstado() == Torneo.Estado.FINALIZADO) {
-            throw new IllegalStateException("No se puede cancelar un torneo finalizado.");
+            throw new IllegalStateException("No se puede eliminar un torneo finalizado.");
         }
-        current.setEstado(Torneo.Estado.CANCELADO);
-        repository.save(current);
+        var inscs = inscripcionRepository.findByTorneo_IdTorneo(id, Pageable.unpaged());
+        inscripcionRepository.deleteAll(inscs.getContent());
+        repository.delete(current);
     }
 
     @Transactional

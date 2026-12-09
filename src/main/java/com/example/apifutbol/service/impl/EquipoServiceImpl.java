@@ -215,11 +215,11 @@ public class EquipoServiceImpl implements EquipoService {
     @Transactional(readOnly = true)
     public boolean hasCompleteTeam(Long captainId) {
         return repository.findByCapitan_IdUsuario(captainId).stream().anyMatch(team -> {
-            int capacity = teamCapacity(team);
+            int required = minimumRoster(team.getFormatoPreferido());
             long active = miembroRepository.findByEquipo_IdEquipo(team.getIdEquipo()).stream()
                     .filter(member -> member.getEstadoMembresia() == MiembroEquipo.EstadoMembresia.ACTIVO)
                     .count() + guestRepository.countByEquipo_IdEquipo(team.getIdEquipo());
-            return active >= capacity;
+            return active >= required;
         });
     }
 

@@ -39,6 +39,9 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
     @Autowired
     private EquipoJugadorInvitadoRepository guestRepository;
 
+    @Autowired
+    private TournamentLifecycleService lifecycleService;
+
     @Transactional(readOnly = true)
     public java.util.List<InscripcionTorneo> findMineByTeamMembership(Long userId) {
         return repository.findAllForTeamMember(userId);
@@ -72,11 +75,20 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
                     org.springframework.http.HttpStatus.CONFLICT, "El torneo ya alcanzó el máximo de equipos.");
         }
         long activePlayers = miembroRepository.findByEquipo_IdEquipo(teamId).stream()
-                .filter(member -> member.getEstadoMembresia() == com.example.apifutbol.entity.MiembroEquipo.EstadoMembresia.ACTIVO).count()
+                .filter(member -> member.getEstadoMembresia() == com.example.apifutbol.entity.MiembroEquipo.EstadoMembresia.ACTIVO)
+                .count()
                 + guestRepository.countByEquipo_IdEquipo(teamId);
-        if (activePlayers > tournament.getParticipantesPorEquipo()) {
+
+        int requiredPlayers = tournament.getParticipantesPorEquipo() != null ? tournament.getParticipantesPorEquipo() : 7;
+        if (activePlayers < requiredPlayers) {
             throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "El equipo supera el límite de participantes permitido.");
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "Tu equipo debe estar completo (" + requiredPlayers + " jugadores, incluyendo invitados) para inscribirse. Actualmente tienes " + activePlayers + ".");
+        }
+        if (activePlayers > requiredPlayers) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "El equipo supera el límite de participantes permitido (" + requiredPlayers + ").");
         }
         InscripcionTorneo registration = repository.findByTorneo_IdTorneoAndEquipo_IdEquipo(tournamentId, teamId)
                 .orElseGet(() -> InscripcionTorneo.builder().torneo(tournament).equipo(team).build());
@@ -222,6 +234,17 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
                 .leido(false)
                 .fechaCreacion(LocalDateTime.now(ZoneId.of("America/Lima")))
                 .build());
+        if (inscripcion.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.APROBADA) {
+            long approvedCount = repository.countByTorneo_IdTorneoAndEstadoInscripcionIn(
+                    torneo.getIdTorneo(),
+                    java.util.List.of(InscripcionTorneo.EstadoInscripcion.APROBADA));
+            if (approvedCount >= torneo.getMaxEquipos()
+                    && torneo.getEstado() == Torneo.Estado.INSCRIPCIONES_ABIERTAS) {
+                torneo.setEstado(Torneo.Estado.INSCRIPCIONES_CERRADAS);
+                torneoRepository.save(torneo);
+                lifecycleService.reservarCanchaSiCorresponde(torneo);
+            }
+        }
         return saved;
     }
 
