@@ -1,0 +1,7 @@
+./gradlew clean bootJar -x test
+
+mkdir -p deploy_aws
+cp build/libs/apifutbol-0.0.1-SNAPSHOT.jar deploy_aws/
+cp -r .platform Procfile deploy_aws/
+cd deploy_aws && zip -r ../apifutbol-aws-deploy.zip . && cd ..
+rm -rf deploy_aws

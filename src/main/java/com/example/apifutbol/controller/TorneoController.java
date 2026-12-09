@@ -37,7 +37,7 @@ public class TorneoController {
     private EquipoServiceImpl equipoService;
 
     @PostMapping(value = "/recompensas/imagen", consumes = "multipart/form-data")
-    @PreAuthorize("hasAnyRole('ADMIN_CANCHA','CAPITAN')")
+    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
     public ResponseEntity<java.util.Map<String, String>> uploadRewardImage(@RequestPart("file") MultipartFile file) {
         String key = mediaStorage.saveTournamentRewardImage(file);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -84,14 +84,15 @@ public class TorneoController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
     public ResponseEntity<Torneo> create(@AuthenticationPrincipal Jwt jwt, @RequestBody Torneo obj) {
         Long userId = Long.valueOf(jwt.getSubject());
         if (obj.getOrganizador() == null || !userId.equals(obj.getOrganizador().getIdUsuario())) {
             throw new org.springframework.security.access.AccessDeniedException("El organizador debe ser tu cuenta.");
         }
         java.util.List<String> roles = jwt.getClaimAsStringList("roles");
-        boolean captainRequest = roles != null && roles.contains("CAPITAN") && !roles.contains("ADMIN_CANCHA");
+        boolean isFieldAdmin = roles != null && roles.contains("ADMIN_CANCHA");
+        boolean captainRequest = !isFieldAdmin;
         if (captainRequest
                 && !equipoService.hasCompleteTeam(userId)) {
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.CONFLICT,
@@ -117,7 +118,7 @@ public class TorneoController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
     public ResponseEntity<Torneo> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id, @RequestBody Torneo obj) {
         Long actorId = Long.valueOf(jwt.getSubject());
         boolean fieldAdmin = jwt.getClaimAsStringList("roles") != null && jwt.getClaimAsStringList("roles").contains("ADMIN_CANCHA");
@@ -125,7 +126,7 @@ public class TorneoController {
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN','ADMIN_CANCHA')")
+    @PreAuthorize("hasAnyRole('JUGADOR','CAPITAN','ADMIN_CANCHA')")
     public ResponseEntity<Void> delete(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         Long actorId = Long.valueOf(jwt.getSubject());
         boolean fieldAdmin = jwt.getClaimAsStringList("roles") != null && jwt.getClaimAsStringList("roles").contains("ADMIN_CANCHA");

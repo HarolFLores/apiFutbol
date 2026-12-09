@@ -1,9 +1,11 @@
 package com.example.apifutbol.service.impl;
 
 import com.example.apifutbol.entity.InscripcionTorneo;
+import com.example.apifutbol.entity.Notificacion;
 import com.example.apifutbol.entity.ReservaCancha;
 import com.example.apifutbol.entity.Torneo;
 import com.example.apifutbol.repository.InscripcionTorneoRepository;
+import com.example.apifutbol.repository.NotificacionRepository;
 import com.example.apifutbol.repository.ReservaCanchaRepository;
 import com.example.apifutbol.repository.TorneoRepository;
 import org.springframework.data.domain.Pageable;
@@ -21,14 +23,17 @@ public class TournamentLifecycleService {
     private final TorneoRepository tournaments;
     private final InscripcionTorneoRepository registrations;
     private final ReservaCanchaRepository reservaCanchaRepository;
+    private final NotificacionRepository notificacionRepository;
 
     public TournamentLifecycleService(
             TorneoRepository tournaments,
             InscripcionTorneoRepository registrations,
-            ReservaCanchaRepository reservaCanchaRepository) {
+            ReservaCanchaRepository reservaCanchaRepository,
+            NotificacionRepository notificacionRepository) {
         this.tournaments = tournaments;
         this.registrations = registrations;
         this.reservaCanchaRepository = reservaCanchaRepository;
+        this.notificacionRepository = notificacionRepository;
     }
 
     @Scheduled(cron = "0 * * * * *", zone = "America/Lima")
@@ -44,8 +49,24 @@ public class TournamentLifecycleService {
                     List.of(InscripcionTorneo.EstadoInscripcion.APROBADA));
 
             if (approvedTeams < tournament.getMinEquipos()) {
-                var inscs = registrations.findByTorneo_IdTorneo(tournament.getIdTorneo(), Pageable.unpaged());
-                registrations.deleteAll(inscs.getContent());
+                var inscs = registrations.findByTorneo_IdTorneo(tournament.getIdTorneo(), Pageable.unpaged()).getContent();
+
+                for (InscripcionTorneo insc : inscs) {
+                    if (insc.getEquipo() != null && insc.getEquipo().getCapitan() != null) {
+                        notificacionRepository.save(Notificacion.builder()
+                                .usuarioDestino(insc.getEquipo().getCapitan())
+                                .titulo("Torneo cancelado por falta de equipos")
+                                .cuerpo("El torneo " + tournament.getNombre()
+                                        + " fue cancelado porque no alcanzó el mínimo de equipos al cierre de inscripciones.")
+                                .tipoNotificacion(Notificacion.TipoNotificacion.INSCRIPCION_TORNEO)
+                                .rutaNavegacion("tournaments")
+                                .leido(false)
+                                .fechaCreacion(now)
+                                .build());
+                    }
+                }
+
+                registrations.deleteAll(inscs);
                 tournaments.delete(tournament);
             } else {
                 tournament.setEstado(Torneo.Estado.INSCRIPCIONES_CERRADAS);
