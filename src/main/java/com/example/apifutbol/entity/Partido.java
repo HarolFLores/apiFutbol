@@ -28,7 +28,7 @@ public class Partido {
     private Usuario creador;
 
     @ManyToOne
-    @JoinColumn(name = "id_equipo_local", nullable = false)
+    @JoinColumn(name = "id_equipo_local", nullable = true)
     private Equipo equipoLocal;
 
     @ManyToOne
@@ -46,6 +46,29 @@ public class Partido {
     @ManyToOne
     @JoinColumn(name = "id_arbitro", nullable = true)
     private PerfilArbitro arbitro;
+
+    @Column(name = "nombre_partido", length = 120)
+    private String nombrePartido;
+
+    @Column(name = "formato", length = 20)
+    private String formato;
+
+    @Column(name = "duracion_horas")
+    private Integer duracionHoras;
+
+    @Column(name = "costo_por_jugador", precision = 8, scale = 2)
+    private java.math.BigDecimal costoPorJugador;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
+    @Column(name = "tipo_acceso", length = 15)
+    private TipoAcceso tipoAcceso = TipoAcceso.PUBLICO;
+
+    @Column(name = "codigo_acceso", length = 6, unique = true)
+    private String codigoAcceso;
+
+    @Column(name = "mensaje_estado", length = 1000)
+    private String mensajeEstado;
 
     @Builder.Default
     @Enumerated(EnumType.STRING)
@@ -80,6 +103,7 @@ public class Partido {
     private LocalDateTime fechaCreacion = LocalDateTime.now();
 
     public enum TipoPartido { AMISTOSO, RETO_APUESTA, TORNEO }
+    public enum TipoAcceso { PUBLICO, PRIVADO }
 
-    public enum EstadoPartido { BUSCANDO_RIVAL, PROGRAMADO, EN_VIVO_1T, ENTRETIEMPO, EN_VIVO_2T, FINALIZADO, SUSPENDIDO }
+    public enum EstadoPartido { PENDIENTE_APROBACION, REPROGRAMACION_REQUERIDA, BUSCANDO_RIVAL, PROGRAMADO, EN_VIVO_1T, ENTRETIEMPO, EN_VIVO_2T, FINALIZADO, SUSPENDIDO, CANCELADO }
 }

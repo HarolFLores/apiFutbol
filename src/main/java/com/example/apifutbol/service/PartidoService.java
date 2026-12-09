@@ -8,7 +8,7 @@ public interface PartidoService {
     Page<Partido> findAll(Pageable pageable);
     Partido findById(Long id);
     Partido create(Partido obj);
-    Partido update(Long id, Partido obj);
+    Partido update(Long id, Partido obj, Long actorId);
     void delete(Long id);
     Page<Partido> listarPorCreador(Long idCreador, Pageable pageable);
     Page<Partido> listarPorEquipoLocal(Long idEquipoLocal, Pageable pageable);

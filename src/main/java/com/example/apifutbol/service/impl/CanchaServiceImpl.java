@@ -4,6 +4,7 @@ import com.example.apifutbol.entity.Cancha;
 import com.example.apifutbol.repository.CanchaRepository;
 import com.example.apifutbol.repository.LocalDeportivoRepository;
 import com.example.apifutbol.service.CanchaService;
+import com.example.apifutbol.service.CanchaInventoryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -18,6 +19,9 @@ public class CanchaServiceImpl implements CanchaService {
 
     @Autowired
     private LocalDeportivoRepository localDeportivoRepository;
+
+    @Autowired
+    private CanchaInventoryService canchaInventoryService;
 
     @Transactional(readOnly = true)
     @Override
@@ -74,9 +78,13 @@ public class CanchaServiceImpl implements CanchaService {
         repository.delete(existente);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     @Override
     public Page<Cancha> listarPorLocal(Long idLocal, Pageable pageable) {
-        return repository.findByLocal_IdLocal(idLocal, pageable);
+        var local = localDeportivoRepository.findById(idLocal)
+                .orElseThrow(() -> new IllegalArgumentException("No existe la sede indicada."));
+        // También corrige en el primer GET las sedes creadas antes de este ajuste.
+        canchaInventoryService.ensureConfiguredCourts(local);
+        return repository.findByLocal_IdLocalOrderByIdCanchaAsc(idLocal, pageable);
     }
 }

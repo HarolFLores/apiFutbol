@@ -53,6 +53,10 @@ public class MiembroEquipo {
     @Builder.Default
     private EstadoMembresia estadoMembresia = EstadoMembresia.ACTIVO;
 
+    @Column(name = "origen_membresia", length = 20, nullable = false)
+    @Builder.Default
+    private String origenMembresia = "SOLICITUD";
+
     @Column(name = "fecha_ingreso")
     @Builder.Default
     private LocalDateTime fechaIngreso = LocalDateTime.now();

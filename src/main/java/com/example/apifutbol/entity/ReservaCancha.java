@@ -29,8 +29,17 @@ public class ReservaCancha {
     private Cancha cancha;
 
     @ManyToOne
-    @JoinColumn(name = "id_usuario_reserva", nullable = false)
+    @JoinColumn(name = "id_usuario_reserva")
     private Usuario usuarioReserva;
+
+    @Column(name = "nombre_contacto", length = 120)
+    private String nombreContacto;
+
+    @Column(name = "email_contacto", length = 150)
+    private String emailContacto;
+
+    @Column(name = "telefono_contacto", length = 30)
+    private String telefonoContacto;
 
     @Column(name = "fecha_reserva", nullable = false)
     private LocalDate fechaReserva;
@@ -50,6 +59,14 @@ public class ReservaCancha {
 
     @Builder.Default
     @Enumerated(EnumType.STRING)
+    @Column(name = "metodo_pago", length = 20)
+    private MetodoPago metodoPago = MetodoPago.EFECTIVO;
+
+    @Column(name = "fecha_limite_pago")
+    private LocalDateTime fechaLimitePago;
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
     @Column(name = "estado_reserva")
     private EstadoReserva estadoReserva = EstadoReserva.PENDIENTE_PAGO;
 
@@ -60,5 +77,6 @@ public class ReservaCancha {
     @Column(name = "fecha_creacion")
     private LocalDateTime fechaCreacion = LocalDateTime.now();
 
-    public enum EstadoReserva { PENDIENTE_PAGO, CONFIRMADA, EN_CURSO, COMPLETADA, CANCELADA }
+    public enum MetodoPago { EFECTIVO, YAPE, PLIN }
+    public enum EstadoReserva { PENDIENTE_APROBACION, PENDIENTE_PAGO, CONFIRMADA, EN_CURSO, COMPLETADA, CANCELADA }
 }

@@ -49,5 +49,5 @@ public class Notificacion {
     @Column(name = "fecha_creacion")
     private LocalDateTime fechaCreacion = LocalDateTime.now();
 
-    public enum TipoNotificacion { RETO_RECIBIDO, RESERVA_CONFIRMADA, DESIGNACION_ARBITRAL, GOL_EN_VIVO, PAGO_RECIBIDO, SISTEMA }
+    public enum TipoNotificacion { RETO_RECIBIDO, RESERVA_CONFIRMADA, DESIGNACION_ARBITRAL, GOL_EN_VIVO, PAGO_RECIBIDO, INSCRIPCION_TORNEO, SISTEMA }
 }

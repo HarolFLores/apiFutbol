@@ -7,4 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TurnoCanchaRepository extends JpaRepository<TurnoCancha, Long> {
     Page<TurnoCancha> findByCancha_IdCancha(Long idCancha, Pageable pageable);
+    java.util.List<TurnoCancha> findByCancha_IdCanchaAndDiaSemanaAndDisponibleTrue(Long idCancha, Byte diaSemana);
+    void deleteByCancha_IdCancha(Long idCancha);
 }

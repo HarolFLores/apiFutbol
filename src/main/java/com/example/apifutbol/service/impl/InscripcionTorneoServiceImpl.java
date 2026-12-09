@@ -1,15 +1,22 @@
 package com.example.apifutbol.service.impl;
 
 import com.example.apifutbol.entity.InscripcionTorneo;
+import com.example.apifutbol.entity.Torneo;
 import com.example.apifutbol.repository.InscripcionTorneoRepository;
 import com.example.apifutbol.repository.EquipoRepository;
 import com.example.apifutbol.repository.TorneoRepository;
+import com.example.apifutbol.repository.MiembroEquipoRepository;
+import com.example.apifutbol.repository.NotificacionRepository;
+import com.example.apifutbol.repository.EquipoJugadorInvitadoRepository;
+import com.example.apifutbol.entity.Notificacion;
 import com.example.apifutbol.service.InscripcionTorneoService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Service
 public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
@@ -22,6 +29,79 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
 
     @Autowired
     private TorneoRepository torneoRepository;
+
+    @Autowired
+    private MiembroEquipoRepository miembroRepository;
+
+    @Autowired
+    private NotificacionRepository notificacionRepository;
+
+    @Autowired
+    private EquipoJugadorInvitadoRepository guestRepository;
+
+    @Transactional(readOnly = true)
+    public java.util.List<InscripcionTorneo> findMineByTeamMembership(Long userId) {
+        return repository.findAllForTeamMember(userId);
+    }
+
+    @Transactional
+    public InscripcionTorneo requestEnrollment(Long captainId, Long tournamentId, Long teamId) {
+        Torneo tournament = torneoRepository.findById(tournamentId)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Torneo no encontrado."));
+        var team = equipoRepository.findDetailedById(teamId)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.NOT_FOUND, "Equipo no encontrado."));
+        if (team.getCapitan() == null || !captainId.equals(team.getCapitan().getIdUsuario())) {
+            throw new org.springframework.security.access.AccessDeniedException("Solo el capitán puede inscribir a su equipo.");
+        }
+        if (tournament.getEstadoAprobacion() != Torneo.EstadoAprobacion.APROBADO) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Este torneo aún no fue aprobado por el dueño de la sede.");
+        }
+        if (tournament.getEstado() != Torneo.Estado.INSCRIPCIONES_ABIERTAS
+                || tournament.getFechaLimiteInscripcion() == null
+                || !tournament.getFechaLimiteInscripcion().isAfter(LocalDateTime.now(ZoneId.of("America/Lima")))) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Las inscripciones de este torneo ya cerraron.");
+        }
+        long activeRegistrations = repository.countByTorneo_IdTorneoAndEstadoInscripcionIn(tournamentId,
+                java.util.List.of(InscripcionTorneo.EstadoInscripcion.SOLICITADA, InscripcionTorneo.EstadoInscripcion.APROBADA));
+        if (activeRegistrations >= tournament.getMaxEquipos()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "El torneo ya alcanzó el máximo de equipos.");
+        }
+        long activePlayers = miembroRepository.findByEquipo_IdEquipo(teamId).stream()
+                .filter(member -> member.getEstadoMembresia() == com.example.apifutbol.entity.MiembroEquipo.EstadoMembresia.ACTIVO).count()
+                + guestRepository.countByEquipo_IdEquipo(teamId);
+        if (activePlayers > tournament.getParticipantesPorEquipo()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "El equipo supera el límite de participantes permitido.");
+        }
+        InscripcionTorneo registration = repository.findByTorneo_IdTorneoAndEquipo_IdEquipo(tournamentId, teamId)
+                .orElseGet(() -> InscripcionTorneo.builder().torneo(tournament).equipo(team).build());
+        if (registration.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.APROBADA
+                || registration.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.SOLICITADA) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Este equipo ya tiene una solicitud en el torneo.");
+        }
+        registration.setTorneo(tournament);
+        registration.setEquipo(team);
+        registration.setEstadoInscripcion(InscripcionTorneo.EstadoInscripcion.SOLICITADA);
+        registration.setEstadoPago(InscripcionTorneo.EstadoPago.PENDIENTE);
+        registration.setFechaInscripcion(LocalDateTime.now(ZoneId.of("America/Lima")));
+        InscripcionTorneo saved = repository.save(registration);
+        if (tournament.getLocal() != null && tournament.getLocal().getPropietario() != null) {
+            notificacionRepository.save(Notificacion.builder()
+                    .usuarioDestino(tournament.getLocal().getPropietario())
+                    .titulo("Nueva solicitud para tu torneo")
+                    .cuerpo(team.getNombre() + " solicita ingresar a " + tournament.getNombre() + ".")
+                    .tipoNotificacion(Notificacion.TipoNotificacion.INSCRIPCION_TORNEO)
+                    .rutaNavegacion("torneos/" + tournamentId + "/inscripciones")
+                    .leido(false).fechaCreacion(LocalDateTime.now(ZoneId.of("America/Lima"))).build());
+        }
+        return saved;
+    }
 
     @Transactional(readOnly = true)
     @Override
@@ -53,9 +133,32 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
             obj.setEquipo(equipoRepository.findById(obj.getEquipo().getIdEquipo())
                     .orElseThrow(() -> new IllegalArgumentException("No existe equipo con el ID indicado.")));
         }
+        Torneo torneo = obj.getTorneo();
+        if (torneo.getEstado() != Torneo.Estado.INSCRIPCIONES_ABIERTAS
+                || torneo.getFechaLimiteInscripcion() == null
+                || !torneo.getFechaLimiteInscripcion().isAfter(LocalDateTime.now(ZoneId.of("America/Lima")))) {
+            throw new IllegalStateException("Las inscripciones de este torneo ya cerraron.");
+        }
+        if (repository.countByTorneo_IdTorneo(torneo.getIdTorneo()) >= torneo.getMaxEquipos()) {
+            throw new IllegalStateException("El torneo ya alcanzó el máximo de equipos.");
+        }
+        long players = miembroRepository.countByEquipo_IdEquipo(obj.getEquipo().getIdEquipo());
+        if (players > torneo.getParticipantesPorEquipo()) {
+            throw new IllegalStateException("El equipo supera el límite de participantes permitido.");
+        }
         obj.setIdInscripcion(null);
-        obj.setFechaInscripcion(java.time.LocalDateTime.now());
-        return repository.save(obj);
+        obj.setFechaInscripcion(java.time.LocalDateTime.now(ZoneId.of("America/Lima")));
+        InscripcionTorneo saved = repository.save(obj);
+        notificacionRepository.save(Notificacion.builder()
+                .usuarioDestino(torneo.getLocal().getPropietario())
+                .titulo("Nueva solicitud para tu torneo")
+                .cuerpo(obj.getEquipo().getNombre() + " quiere inscribirse en " + torneo.getNombre() + ". Revisa la solicitud y acepta o rechaza al equipo.")
+                .tipoNotificacion(Notificacion.TipoNotificacion.INSCRIPCION_TORNEO)
+                .rutaNavegacion("torneos/" + torneo.getIdTorneo() + "/inscripciones")
+                .leido(false)
+                .fechaCreacion(LocalDateTime.now(ZoneId.of("America/Lima")))
+                .build());
+        return saved;
     }
 
     @Transactional
@@ -89,6 +192,37 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
     public void delete(Long id) {
         InscripcionTorneo existente = this.findById(id);
         repository.delete(existente);
+    }
+
+    @Transactional
+    public InscripcionTorneo decidirInscripcion(Long id, Long propietarioId, String decision) {
+        InscripcionTorneo inscripcion = this.findById(id);
+        Torneo torneo = inscripcion.getTorneo();
+        if (torneo.getLocal() == null || torneo.getLocal().getPropietario() == null
+                || !propietarioId.equals(torneo.getLocal().getPropietario().getIdUsuario())) {
+            throw new org.springframework.security.access.AccessDeniedException("Solo el dueño de la sede puede decidir esta inscripción.");
+        }
+        String normalized = decision == null ? "" : decision.trim().toUpperCase();
+        if (normalized.equals("ACEPTAR") || normalized.equals("APROBADA")) {
+            inscripcion.setEstadoInscripcion(InscripcionTorneo.EstadoInscripcion.APROBADA);
+        } else if (normalized.equals("RECHAZAR") || normalized.equals("DESCALIFICADO")) {
+            inscripcion.setEstadoInscripcion(InscripcionTorneo.EstadoInscripcion.DESCALIFICADO);
+        } else {
+            throw new IllegalArgumentException("La decisión debe ser ACEPTAR o RECHAZAR.");
+        }
+        InscripcionTorneo saved = repository.save(inscripcion);
+        notificacionRepository.save(Notificacion.builder()
+                .usuarioDestino(inscripcion.getEquipo().getCapitan())
+                .titulo("Respuesta a tu solicitud de torneo")
+                .cuerpo("Tu equipo " + inscripcion.getEquipo().getNombre() + " fue "
+                        + (inscripcion.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.APROBADA ? "aceptado" : "rechazado")
+                        + " en " + torneo.getNombre() + ".")
+                .tipoNotificacion(Notificacion.TipoNotificacion.INSCRIPCION_TORNEO)
+                .rutaNavegacion("torneos/" + torneo.getIdTorneo())
+                .leido(false)
+                .fechaCreacion(LocalDateTime.now(ZoneId.of("America/Lima")))
+                .build());
+        return saved;
     }
 
     @Transactional(readOnly = true)

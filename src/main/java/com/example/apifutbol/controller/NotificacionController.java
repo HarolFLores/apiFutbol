@@ -10,6 +10,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 
 @RestController
 @RequestMapping("/notificaciones")
@@ -58,5 +60,15 @@ public class NotificacionController {
             @RequestParam(value = "limit", defaultValue = "10") int pageSize) {
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
         return ResponseEntity.ok(service.listarPorUsuarioDestino(idUsuarioDestino, pageable));
+    }
+
+    @GetMapping("/mis")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Page<Notificacion>> listarMisNotificaciones(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestParam(value = "offset", defaultValue = "0") int pageNumber,
+            @RequestParam(value = "limit", defaultValue = "50") int pageSize) {
+        Pageable pageable = PageRequest.of(pageNumber, pageSize);
+        return ResponseEntity.ok(service.listarPorUsuarioDestino(Long.valueOf(jwt.getSubject()), pageable));
     }
 }

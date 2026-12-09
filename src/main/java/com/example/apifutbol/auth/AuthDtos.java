@@ -14,9 +14,25 @@ public final class AuthDtos {
                                   @JsonProperty("password_confirmation") String passwordConfirmation,
                                   String rol, String posicionPrincipal, String piernaHabil, String apodo,
                                   String nombreComercial, String ruc, String direccion,
-                                  String codigoCodar, String categoriaCodar, BigDecimal tarifaPorPartido) {}
+                                  String codigoCodar, String categoriaCodar, BigDecimal tarifaPorPartido,
+                                  String distrito, String googleMapsUrl, Integer cantidadCanchas,
+                                  Boolean futbol11Habilitado, BigDecimal precioDiurno, BigDecimal precioNocturno,
+                                  BigDecimal precioDiurnoF11, BigDecimal precioNocturnoF11,
+                                  String nombreCanchaVip, BigDecimal precioCanchaVip,
+                                  Boolean tieneEstacionamiento, Boolean tieneDuchas, Boolean tieneKiosco) {}
 
     public record VerifyCodeRequest(String email, String code) {}
+
+    public record ForgotPasswordRequest(String email) {}
+
+    public record RecoveryCodeRequest(String email, String code) {}
+
+    public record RecoveryToken(@JsonProperty("reset_token") String resetToken) {}
+
+    public record ResetPasswordRequest(@JsonProperty("reset_token") String resetToken, String password,
+                                       @JsonProperty("password_confirmation") String passwordConfirmation) {}
+
+    public record UpdateProfileRequest(String nombre, String telefono, String posicionPrincipal) {}
 
     public record RefreshRequest(@JsonProperty("refresh_token") String refreshToken) {}
 

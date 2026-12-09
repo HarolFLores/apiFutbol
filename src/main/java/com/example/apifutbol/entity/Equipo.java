@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.*;
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -28,7 +29,32 @@ public class Equipo {
     private String abreviatura;
 
     @Column(name = "escudo_url", length = 500)
+    @JsonAlias("logo")
     private String escudoUrl;
+
+    @Column(length = 100)
+    private String ciudad;
+
+    @Column(length = 100)
+    private String distrito;
+
+    @Column(length = 500)
+    private String descripcion;
+
+    @Column(name = "formato_preferido", length = 30)
+    private String formatoPreferido;
+
+    /** Maximum active roster members for this team; independent of tournament quotas. */
+    @Column(name = "capacidad_plantel", nullable = false)
+    @Builder.Default
+    private Integer capacidadPlantel = 14;
+
+    @Column(name = "solo_capitan_puede_escribir", nullable = false)
+    @Builder.Default
+    private Boolean soloCapitanPuedeEscribir = false;
+
+    @Transient
+    private Integer invitadosActivos;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "id_capitan", nullable = false)

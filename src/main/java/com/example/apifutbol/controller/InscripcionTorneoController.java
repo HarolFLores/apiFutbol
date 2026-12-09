@@ -10,11 +10,17 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.access.prepost.PreAuthorize;
 
 @RestController
 @RequestMapping("/inscripciones-torneo")
 @CrossOrigin(origins = "*")
 public class InscripcionTorneoController {
+
+    public record DecisionRequest(String decision) {}
+    public record EnrollmentRequest(Long idTorneo, Long idEquipo) {}
 
     @Autowired
     private InscripcionTorneoServiceImpl service;
@@ -32,10 +38,17 @@ public class InscripcionTorneoController {
         return ResponseEntity.ok(service.findById(id));
     }
 
+    @GetMapping("/mis")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<java.util.List<InscripcionTorneo>> mine(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok(service.findMineByTeamMembership(Long.valueOf(jwt.getSubject())));
+    }
+
     @PostMapping
-    @PreAuthorize("hasAnyRole('CAPITAN')")
-    public ResponseEntity<InscripcionTorneo> create(@RequestBody InscripcionTorneo obj) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.create(obj));
+    @PreAuthorize("hasRole('CAPITAN')")
+    public ResponseEntity<InscripcionTorneo> create(@AuthenticationPrincipal Jwt jwt, @RequestBody EnrollmentRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(service.requestEnrollment(
+                Long.valueOf(jwt.getSubject()), request.idTorneo(), request.idEquipo()));
     }
 
     @PutMapping("/{id}")
@@ -67,5 +80,13 @@ public class InscripcionTorneoController {
             @RequestParam(value = "limit", defaultValue = "10") int pageSize) {
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
         return ResponseEntity.ok(service.listarPorEquipo(idEquipo, pageable));
+    }
+
+    @PutMapping("/{id}/decision")
+    @PreAuthorize("hasRole('ADMIN_CANCHA')")
+    public ResponseEntity<InscripcionTorneo> decidir(@AuthenticationPrincipal Jwt jwt,
+                                                       @PathVariable Long id,
+                                                       @RequestBody DecisionRequest request) {
+        return ResponseEntity.ok(service.decidirInscripcion(id, Long.valueOf(jwt.getSubject()), request.decision()));
     }
 }

@@ -43,5 +43,5 @@ public class VerificacionUsuario {
     @Column(name = "fecha_creacion", nullable = false)
     private LocalDateTime fechaCreacion;
 
-    public enum Proposito { REGISTRO, INICIO_SESION }
+    public enum Proposito { REGISTRO, INICIO_SESION, RECUPERACION }
 }

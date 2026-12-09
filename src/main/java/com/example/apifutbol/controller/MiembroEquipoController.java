@@ -6,6 +6,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -25,24 +27,25 @@ public class MiembroEquipoController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('CAPITAN')")
-    public ResponseEntity<MiembroEquipo> agregar(@RequestBody MiembroEquipo miembro) {
-        return ResponseEntity.status(HttpStatus.CREATED).body(service.agregarJugadorAEquipo(miembro));
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<MiembroEquipo> agregar(@AuthenticationPrincipal Jwt jwt, @RequestBody MiembroEquipo miembro) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(service.agregarJugadorAEquipo(miembro, Long.valueOf(jwt.getSubject())));
     }
 
     @PatchMapping("/{id}/coordenadas")
-    @PreAuthorize("hasAnyRole('CAPITAN')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<MiembroEquipo> actualizarCoordenadas(
-            @PathVariable Long id,
+            @AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
             @RequestParam BigDecimal coordX,
             @RequestParam BigDecimal coordY) {
-        return ResponseEntity.ok(service.actualizarCoordenadas(id, coordX, coordY));
+        return ResponseEntity.ok(service.actualizarCoordenadas(id, coordX, coordY, Long.valueOf(jwt.getSubject())));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN')")
-    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
-        service.eliminarMiembro(id);
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Void> eliminar(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
+        service.eliminarMiembro(id, Long.valueOf(jwt.getSubject()));
         return ResponseEntity.noContent().build();
     }
 
@@ -52,8 +55,9 @@ public class MiembroEquipoController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN')")
-    public ResponseEntity<MiembroEquipo> update(@PathVariable Long id, @RequestBody MiembroEquipo obj) {
-        return ResponseEntity.ok(service.update(id, obj));
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<MiembroEquipo> update(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
+            @RequestBody MiembroEquipo obj) {
+        return ResponseEntity.ok(service.update(id, obj, Long.valueOf(jwt.getSubject())));
     }
 }

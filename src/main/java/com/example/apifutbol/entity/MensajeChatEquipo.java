@@ -45,8 +45,11 @@ public class MensajeChatEquipo {
     @Builder.Default
     private LocalDateTime fechaEnvio = LocalDateTime.now();
 
+    @Column(name = "duracion_audio_segundos")
+    private Integer duracionAudioSegundos;
+
     public enum TipoMensaje {
-        TEXTO, IMAGEN, SISTEMA_ALINEACION
+        TEXTO, IMAGEN, AUDIO, SISTEMA_ALINEACION
     }
 
 }

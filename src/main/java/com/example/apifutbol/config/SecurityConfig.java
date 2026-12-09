@@ -65,8 +65,8 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/auth/**", "/guest/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/locales-deportivos/**", "/canchas/**", "/turnos-cancha/**",
+                        .requestMatchers("/api/auth/**", "/auth/**", "/guest/**", "/error").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/media", "/locales-deportivos/**", "/canchas/**", "/turnos-cancha/**",
                                 "/partidos/**", "/torneos/**", "/tabla-posiciones-torneo/**", "/equipos/**",
                                 "/perfiles-jugador/ranking", "/perfiles-arbitro/**", "/cartas-fifa/**").permitAll()
                         .anyRequest().authenticated())

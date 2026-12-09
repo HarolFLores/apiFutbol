@@ -76,6 +76,10 @@ CREATE TABLE equipos (
     nombre VARCHAR(100) NOT NULL,
     abreviatura VARCHAR(5),
     escudo_url VARCHAR(500),
+    ciudad VARCHAR(100),
+    distrito VARCHAR(100),
+    descripcion VARCHAR(500),
+    formato_preferido VARCHAR(30),
     id_capitan BIGINT NOT NULL,
     formacion_predeterminada VARCHAR(20) DEFAULT '1-2-2-1', -- Ej: Fútbol 6 o Fútbol 7
     puntos_ranking_equipo INT DEFAULT 1000,
@@ -102,6 +106,19 @@ CREATE TABLE miembros_equipo (
     FOREIGN KEY (id_usuario) REFERENCES usuarios(id_usuario) ON DELETE CASCADE
 );
 
+CREATE TABLE equipo_jugadores_invitados (
+    id_invitado BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_equipo BIGINT NOT NULL,
+    nombre VARCHAR(100) NOT NULL,
+    posicion VARCHAR(20),
+    dorsal INT,
+    rating_estimado INT NOT NULL DEFAULT 70,
+    titular TINYINT(1) NOT NULL DEFAULT 0,
+    coord_x DECIMAL(5,4) NOT NULL DEFAULT 0.5000,
+    coord_y DECIMAL(5,4) NOT NULL DEFAULT 0.5000,
+    FOREIGN KEY (id_equipo) REFERENCES equipos(id_equipo) ON DELETE CASCADE
+);
+
 CREATE TABLE mensajes_chat_equipo (
     id_mensaje BIGINT AUTO_INCREMENT PRIMARY KEY,
     id_equipo BIGINT NOT NULL,
@@ -124,6 +141,10 @@ CREATE TABLE locales_deportivos (
     nombre_comercial VARCHAR(150) NOT NULL,
     ruc VARCHAR(15),
     direccion VARCHAR(255) NOT NULL,
+    distrito VARCHAR(80),
+    google_maps_url VARCHAR(500),
+    cantidad_canchas INT,
+    futbol_11_habilitado BOOLEAN NOT NULL DEFAULT FALSE,
     latitud DECIMAL(10,8),
     longitud DECIMAL(11,8),
     telefono_contacto VARCHAR(20),
@@ -131,6 +152,18 @@ CREATE TABLE locales_deportivos (
     tiene_duchas BOOLEAN DEFAULT FALSE,
     tiene_kiosco BOOLEAN DEFAULT TRUE,
     foto_portada_url VARCHAR(500),
+    horario_atencion VARCHAR(120),
+    precio_diurno DECIMAL(10,2),
+    precio_nocturno DECIMAL(10,2),
+    precio_diurno_f11 DECIMAL(10,2),
+    precio_nocturno_f11 DECIMAL(10,2),
+    nombre_cancha_vip VARCHAR(120),
+    precio_cancha_vip DECIMAL(10,2),
+    yape_numero VARCHAR(30),
+    yape_activo BOOLEAN NOT NULL DEFAULT FALSE,
+    plin_numero VARCHAR(30),
+    plin_activo BOOLEAN NOT NULL DEFAULT FALSE,
+    titular_medios_pago VARCHAR(150),
     calificacion_promedio DECIMAL(3,2) DEFAULT 5.00,
     estado ENUM('ACTIVO', 'MANTENIMIENTO', 'INACTIVO') DEFAULT 'ACTIVO',
     FOREIGN KEY (id_propietario) REFERENCES usuarios(id_usuario)
@@ -219,10 +252,12 @@ CREATE TABLE torneos (
     formato ENUM('LIGA', 'ELIMINATORIA', 'GRUPOS_Y_PLAYOFF') DEFAULT 'GRUPOS_Y_PLAYOFF',
     max_equipos INT NOT NULL,
     costo_inscripcion DECIMAL(8,2) NOT NULL,
+    medios_pago_inscripcion VARCHAR(60) NOT NULL DEFAULT 'EFECTIVO',
     premio_campeon VARCHAR(255),
     fecha_inicio DATE NOT NULL,
     fecha_fin DATE,
-    estado ENUM('INSCRIPCIONES_ABIERTAS', 'EN_CURSO', 'FINALIZADO', 'CANCELADO') DEFAULT 'INSCRIPCIONES_ABIERTAS',
+    estado ENUM('INSCRIPCIONES_ABIERTAS', 'INSCRIPCIONES_CERRADAS', 'EN_CURSO', 'FINALIZADO', 'CANCELADO') DEFAULT 'INSCRIPCIONES_ABIERTAS',
+    estado_aprobacion ENUM('PENDIENTE', 'APROBADO', 'RECHAZADO') NOT NULL DEFAULT 'APROBADO',
     FOREIGN KEY (id_local) REFERENCES locales_deportivos(id_local),
     FOREIGN KEY (id_organizador) REFERENCES usuarios(id_usuario)
 );
@@ -263,7 +298,7 @@ CREATE TABLE tabla_posiciones_torneo (
 CREATE TABLE partidos (
     id_partido BIGINT AUTO_INCREMENT PRIMARY KEY,
     id_creador BIGINT NOT NULL,
-    id_equipo_local BIGINT NOT NULL,
+    id_equipo_local BIGINT NULL,
     id_equipo_visitante BIGINT NULL, -- NULL si es un reto abierto buscando rival (SearchMatchScreen)
     id_reserva BIGINT NULL,          -- Vincula con la cancha alquilada
     id_torneo BIGINT NULL,           -- NULL si es partido amistoso / reto libre
@@ -283,6 +318,20 @@ CREATE TABLE partidos (
     FOREIGN KEY (id_torneo) REFERENCES torneos(id_torneo),
     FOREIGN KEY (id_arbitro) REFERENCES perfiles_arbitro(id_arbitro),
     FOREIGN KEY (id_jugador_mvp) REFERENCES usuarios(id_usuario)
+);
+
+CREATE TABLE solicitudes_reto_partido (
+    id_solicitud_reto BIGINT AUTO_INCREMENT PRIMARY KEY,
+    id_partido BIGINT NOT NULL,
+    id_equipo_reto BIGINT NOT NULL,
+    id_capitan_solicitante BIGINT NOT NULL,
+    estado ENUM('PENDIENTE', 'ACEPTADO', 'RECHAZADO') NOT NULL DEFAULT 'PENDIENTE',
+    fecha_solicitud DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    fecha_decision DATETIME NULL,
+    UNIQUE KEY uk_reto_partido_equipo (id_partido, id_equipo_reto),
+    FOREIGN KEY (id_partido) REFERENCES partidos(id_partido) ON DELETE CASCADE,
+    FOREIGN KEY (id_equipo_reto) REFERENCES equipos(id_equipo) ON DELETE CASCADE,
+    FOREIGN KEY (id_capitan_solicitante) REFERENCES usuarios(id_usuario)
 );
 
 -- Para RefereeHonorariosTab.kt y gestión de designaciones
@@ -436,7 +485,7 @@ ALTER TABLE usuarios
 CREATE TABLE IF NOT EXISTS verificaciones_usuario (
     id_verificacion BIGINT AUTO_INCREMENT PRIMARY KEY,
     id_usuario BIGINT NOT NULL,
-    proposito ENUM('REGISTRO', 'INICIO_SESION') NOT NULL,
+    proposito ENUM('REGISTRO', 'INICIO_SESION', 'RECUPERACION') NOT NULL,
     codigo_hash CHAR(64) NOT NULL,
     fecha_expiracion DATETIME NOT NULL,
     intentos INT NOT NULL DEFAULT 0,
