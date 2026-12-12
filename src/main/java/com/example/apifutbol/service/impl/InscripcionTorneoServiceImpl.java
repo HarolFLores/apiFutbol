@@ -1,22 +1,24 @@
 package com.example.apifutbol.service.impl;
 
 import com.example.apifutbol.entity.InscripcionTorneo;
+import com.example.apifutbol.entity.Notificacion;
 import com.example.apifutbol.entity.Torneo;
-import com.example.apifutbol.repository.InscripcionTorneoRepository;
+import com.example.apifutbol.repository.EquipoJugadorInvitadoRepository;
 import com.example.apifutbol.repository.EquipoRepository;
-import com.example.apifutbol.repository.TorneoRepository;
+import com.example.apifutbol.repository.InscripcionTorneoRepository;
 import com.example.apifutbol.repository.MiembroEquipoRepository;
 import com.example.apifutbol.repository.NotificacionRepository;
-import com.example.apifutbol.repository.EquipoJugadorInvitadoRepository;
-import com.example.apifutbol.entity.Notificacion;
+import com.example.apifutbol.repository.TorneoRepository;
 import com.example.apifutbol.service.InscripcionTorneoService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Optional;
 
 @Service
 public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
@@ -74,35 +76,46 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT, "El torneo ya alcanzó el máximo de equipos.");
         }
+
         long activePlayers = miembroRepository.findByEquipo_IdEquipo(teamId).stream()
                 .filter(member -> member.getEstadoMembresia() == com.example.apifutbol.entity.MiembroEquipo.EstadoMembresia.ACTIVO)
                 .count()
                 + guestRepository.countByEquipo_IdEquipo(teamId);
 
-        int requiredPlayers = tournament.getParticipantesPorEquipo() != null ? tournament.getParticipantesPorEquipo() : 7;
-        if (activePlayers < requiredPlayers) {
+        int maxPlayers = tournament.getParticipantesPorEquipo() != null ? tournament.getParticipantesPorEquipo() : 12;
+        int minPlayers = tournament.getModalidad() != null && tournament.getModalidad().name().contains("11") ? 11 : 7;
+
+        if (activePlayers < minPlayers) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT,
-                    "Tu equipo debe estar completo (" + requiredPlayers + " jugadores, incluyendo invitados) para inscribirse. Actualmente tienes " + activePlayers + ".");
+                    "Tu equipo necesita al menos " + minPlayers + " jugadores (incluyendo invitados) para inscribirse. Actualmente tienes " + activePlayers + ".");
         }
-        if (activePlayers > requiredPlayers) {
+        if (activePlayers > maxPlayers) {
             throw new org.springframework.web.server.ResponseStatusException(
                     org.springframework.http.HttpStatus.CONFLICT,
-                    "El equipo supera el límite de participantes permitido (" + requiredPlayers + ").");
+                    "El equipo supera el límite de " + maxPlayers + " jugadores permitido por el torneo.");
         }
-        InscripcionTorneo registration = repository.findByTorneo_IdTorneoAndEquipo_IdEquipo(tournamentId, teamId)
+
+        Optional<InscripcionTorneo> existingOpt =
+                repository.findByTorneo_IdTorneoAndEquipo_IdEquipo(tournamentId, teamId);
+        if (existingOpt.isPresent()) {
+            InscripcionTorneo existing = existingOpt.get();
+            if (existing.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.APROBADA
+                    || existing.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.SOLICITADA) {
+                throw new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "Este equipo ya tiene una solicitud en el torneo.");
+            }
+        }
+
+        InscripcionTorneo registration = existingOpt
                 .orElseGet(() -> InscripcionTorneo.builder().torneo(tournament).equipo(team).build());
-        if (registration.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.APROBADA
-                || registration.getEstadoInscripcion() == InscripcionTorneo.EstadoInscripcion.SOLICITADA) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "Este equipo ya tiene una solicitud en el torneo.");
-        }
         registration.setTorneo(tournament);
         registration.setEquipo(team);
         registration.setEstadoInscripcion(InscripcionTorneo.EstadoInscripcion.SOLICITADA);
         registration.setEstadoPago(InscripcionTorneo.EstadoPago.PENDIENTE);
         registration.setFechaInscripcion(LocalDateTime.now(ZoneId.of("America/Lima")));
         InscripcionTorneo saved = repository.save(registration);
+
         if (tournament.getLocal() != null && tournament.getLocal().getPropietario() != null) {
             notificacionRepository.save(Notificacion.builder()
                     .usuarioDestino(tournament.getLocal().getPropietario())
@@ -110,7 +123,9 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
                     .cuerpo(team.getNombre() + " solicita ingresar a " + tournament.getNombre() + ".")
                     .tipoNotificacion(Notificacion.TipoNotificacion.INSCRIPCION_TORNEO)
                     .rutaNavegacion("torneos/" + tournamentId + "/inscripciones")
-                    .leido(false).fechaCreacion(LocalDateTime.now(ZoneId.of("America/Lima"))).build());
+                    .leido(false)
+                    .fechaCreacion(LocalDateTime.now(ZoneId.of("America/Lima")))
+                    .build());
         }
         return saved;
     }
@@ -134,17 +149,14 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
         if (obj.getTorneo() == null || obj.getTorneo().getIdTorneo() == null) {
             throw new IllegalArgumentException("Debe indicar torneo.");
         }
-        if (obj.getTorneo() != null) {
-            obj.setTorneo(torneoRepository.findById(obj.getTorneo().getIdTorneo())
-                    .orElseThrow(() -> new IllegalArgumentException("No existe torneo con el ID indicado.")));
-        }
+        obj.setTorneo(torneoRepository.findById(obj.getTorneo().getIdTorneo())
+                .orElseThrow(() -> new IllegalArgumentException("No existe torneo con el ID indicado.")));
         if (obj.getEquipo() == null || obj.getEquipo().getIdEquipo() == null) {
             throw new IllegalArgumentException("Debe indicar equipo.");
         }
-        if (obj.getEquipo() != null) {
-            obj.setEquipo(equipoRepository.findById(obj.getEquipo().getIdEquipo())
-                    .orElseThrow(() -> new IllegalArgumentException("No existe equipo con el ID indicado.")));
-        }
+        obj.setEquipo(equipoRepository.findById(obj.getEquipo().getIdEquipo())
+                .orElseThrow(() -> new IllegalArgumentException("No existe equipo con el ID indicado.")));
+
         Torneo torneo = obj.getTorneo();
         if (torneo.getEstado() != Torneo.Estado.INSCRIPCIONES_ABIERTAS
                 || torneo.getFechaLimiteInscripcion() == null
@@ -154,12 +166,13 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
         if (repository.countByTorneo_IdTorneo(torneo.getIdTorneo()) >= torneo.getMaxEquipos()) {
             throw new IllegalStateException("El torneo ya alcanzó el máximo de equipos.");
         }
-        long players = miembroRepository.countByEquipo_IdEquipo(obj.getEquipo().getIdEquipo());
+        long players = miembroRepository.countByEquipo_IdEquipo(obj.getEquipo().getIdEquipo())
+                + guestRepository.countByEquipo_IdEquipo(obj.getEquipo().getIdEquipo());
         if (players > torneo.getParticipantesPorEquipo()) {
             throw new IllegalStateException("El equipo supera el límite de participantes permitido.");
         }
         obj.setIdInscripcion(null);
-        obj.setFechaInscripcion(java.time.LocalDateTime.now(ZoneId.of("America/Lima")));
+        obj.setFechaInscripcion(LocalDateTime.now(ZoneId.of("America/Lima")));
         InscripcionTorneo saved = repository.save(obj);
         notificacionRepository.save(Notificacion.builder()
                 .usuarioDestino(torneo.getLocal().getPropietario())
@@ -180,17 +193,14 @@ public class InscripcionTorneoServiceImpl implements InscripcionTorneoService {
         if (obj.getTorneo() == null || obj.getTorneo().getIdTorneo() == null) {
             throw new IllegalArgumentException("Debe indicar torneo.");
         }
-        if (obj.getTorneo() != null) {
-            obj.setTorneo(torneoRepository.findById(obj.getTorneo().getIdTorneo())
-                    .orElseThrow(() -> new IllegalArgumentException("No existe torneo con el ID indicado.")));
-        }
+        obj.setTorneo(torneoRepository.findById(obj.getTorneo().getIdTorneo())
+                .orElseThrow(() -> new IllegalArgumentException("No existe torneo con el ID indicado.")));
         if (obj.getEquipo() == null || obj.getEquipo().getIdEquipo() == null) {
             throw new IllegalArgumentException("Debe indicar equipo.");
         }
-        if (obj.getEquipo() != null) {
-            obj.setEquipo(equipoRepository.findById(obj.getEquipo().getIdEquipo())
-                    .orElseThrow(() -> new IllegalArgumentException("No existe equipo con el ID indicado.")));
-        }
+        obj.setEquipo(equipoRepository.findById(obj.getEquipo().getIdEquipo())
+                .orElseThrow(() -> new IllegalArgumentException("No existe equipo con el ID indicado.")));
+
         existente.setTorneo(obj.getTorneo());
         existente.setEquipo(obj.getEquipo());
         existente.setGrupo(obj.getGrupo());

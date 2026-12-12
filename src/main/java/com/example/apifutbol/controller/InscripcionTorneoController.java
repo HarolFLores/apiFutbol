@@ -3,16 +3,15 @@ package com.example.apifutbol.controller;
 import com.example.apifutbol.entity.InscripcionTorneo;
 import com.example.apifutbol.service.impl.InscripcionTorneoServiceImpl;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/inscripciones-torneo")
@@ -45,20 +44,20 @@ public class InscripcionTorneoController {
     }
 
     @PostMapping
-    @PreAuthorize("hasRole('CAPITAN')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<InscripcionTorneo> create(@AuthenticationPrincipal Jwt jwt, @RequestBody EnrollmentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.requestEnrollment(
                 Long.valueOf(jwt.getSubject()), request.idTorneo(), request.idEquipo()));
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<InscripcionTorneo> update(@PathVariable Long id, @RequestBody InscripcionTorneo obj) {
         return ResponseEntity.ok(service.update(id, obj));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
@@ -85,8 +84,16 @@ public class InscripcionTorneoController {
     @PutMapping("/{id}/decision")
     @PreAuthorize("hasRole('ADMIN_CANCHA')")
     public ResponseEntity<InscripcionTorneo> decidir(@AuthenticationPrincipal Jwt jwt,
-                                                       @PathVariable Long id,
-                                                       @RequestBody DecisionRequest request) {
+                                                     @PathVariable Long id,
+                                                     @RequestBody DecisionRequest request) {
         return ResponseEntity.ok(service.decidirInscripcion(id, Long.valueOf(jwt.getSubject()), request.decision()));
+    }
+
+    @ExceptionHandler(org.springframework.web.server.ResponseStatusException.class)
+    public ResponseEntity<java.util.Map<String, String>> handleStatusException(
+            org.springframework.web.server.ResponseStatusException ex) {
+        String reason = ex.getReason() != null ? ex.getReason() : "Conflicto en la solicitud.";
+        return ResponseEntity.status(ex.getStatusCode())
+                .body(java.util.Map.of("message", reason));
     }
 }

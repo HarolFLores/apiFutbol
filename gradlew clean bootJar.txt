@@ -5,3 +5,11 @@ cp build/libs/apifutbol-0.0.1-SNAPSHOT.jar deploy_aws/
 cp -r .platform Procfile deploy_aws/
 cd deploy_aws && zip -r ../apifutbol-aws-deploy.zip . && cd ..
 rm -rf deploy_aws
+
+
+
+rm -f apifutbol-aws-deploy.zip apifutbol-codigo.zip
+git add .
+git commit -m "Fix validacion equipo completo, auto-eliminacion y reserva de torneos"
+git push origin main
+
