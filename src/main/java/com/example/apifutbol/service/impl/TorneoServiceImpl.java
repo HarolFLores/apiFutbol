@@ -296,14 +296,49 @@ public class TorneoServiceImpl implements TorneoService {
                 || tournament.getFechaInicio() == null || tournament.getFechaLimiteInscripcion() == null) {
             throw new IllegalArgumentException("Completa fechas, inscripción y límite de equipos del torneo.");
         }
-        int minimum = tournament.getMinEquipos() == null ? 2 : tournament.getMinEquipos();
-        int players = tournament.getParticipantesPorEquipo() == null ? 12 : tournament.getParticipantesPorEquipo();
-        if (minimum < 2 || minimum > tournament.getMaxEquipos() || players < 1) {
-            throw new IllegalArgumentException("El mínimo de equipos y los participantes por equipo no son válidos.");
-        }
         if (tournament.getFormato() == null || tournament.getModalidad() == null) {
             throw new IllegalArgumentException("Selecciona la modalidad de juego y el formato del torneo.");
         }
+
+        int maxTeams = tournament.getMaxEquipos();
+        int minimum = tournament.getMinEquipos() == null ? 2 : tournament.getMinEquipos();
+        int players = tournament.getParticipantesPorEquipo() == null ? 12 : tournament.getParticipantesPorEquipo();
+
+        // Validar límite de equipos según formato
+        switch (tournament.getFormato()) {
+            case ELIMINATORIA -> {
+                if (!java.util.Set.of(4, 8, 16).contains(maxTeams)) {
+                    throw new IllegalArgumentException("En Eliminación directa el máximo de equipos debe ser 4, 8 o 16.");
+                }
+            }
+            case LIGA -> {
+                if (maxTeams < 4 || maxTeams > 16) {
+                    throw new IllegalArgumentException("En formato Liga el máximo de equipos debe estar entre 4 y 16.");
+                }
+            }
+            case GRUPOS_Y_PLAYOFF -> {
+                if (!java.util.Set.of(8, 16).contains(maxTeams)) {
+                    throw new IllegalArgumentException("En Grupos y Playoffs el máximo de equipos debe ser 8 o 16.");
+                }
+            }
+        }
+
+        // Validar mínimo de jugadores según modalidad
+        int minPlayersByModality = switch (tournament.getModalidad()) {
+            case FUTBOL_5 -> 5;
+            case FUTBOL_6 -> 6;
+            case FUTBOL_7 -> 7;
+            case FUTBOL_8 -> 8;
+            case FUTBOL_11 -> 11;
+        };
+        if (players < minPlayersByModality) {
+            throw new IllegalArgumentException("Para " + tournament.getModalidad().name().replace('_', ' ')
+                    + " el límite por equipo debe ser al menos " + minPlayersByModality + " jugadores.");
+        }
+        if (minimum < 2 || minimum > maxTeams) {
+            throw new IllegalArgumentException("El mínimo de equipos debe estar entre 2 y " + maxTeams + ".");
+        }
+
         if (tournament.getMediosPagoInscripcion() != null && !tournament.getMediosPagoInscripcion().isBlank()) {
             java.util.Set<String> methods = java.util.Arrays.stream(tournament.getMediosPagoInscripcion().split(","))
                     .map(String::trim).map(String::toUpperCase).filter(value -> !value.isBlank()).collect(java.util.stream.Collectors.toSet());

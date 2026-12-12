@@ -48,4 +48,5 @@ public interface PartidoRepository extends JpaRepository<Partido, Long> {
     Page<Partido> findByTorneo_IdTorneo(Long idTorneo, Pageable pageable);
     Page<Partido> findByArbitro_IdArbitro(Long idArbitro, Pageable pageable);
     Page<Partido> findByJugadorMvp_IdUsuario(Long idJugadorMvp, Pageable pageable);
+    boolean existsByTorneo_IdTorneo(Long idTorneo);
 }
