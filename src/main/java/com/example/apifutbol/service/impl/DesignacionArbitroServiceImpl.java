@@ -56,14 +56,12 @@ public class DesignacionArbitroServiceImpl implements DesignacionArbitroService 
         }
         Partido partido = partidoRepository.findById(obj.getPartido().getIdPartido())
                 .orElseThrow(() -> new IllegalArgumentException("No existe partido con el ID indicado."));
-        obj.setPartido(partido);
 
         if (obj.getArbitro() == null || obj.getArbitro().getIdArbitro() == null) {
             throw new IllegalArgumentException("Debe indicar arbitro.");
         }
         var arbitro = perfilArbitroRepository.findById(obj.getArbitro().getIdArbitro())
                 .orElseThrow(() -> new IllegalArgumentException("No existe arbitro con el ID indicado."));
-        obj.setArbitro(arbitro);
 
         if (partido.getArbitro() != null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
@@ -72,25 +70,37 @@ public class DesignacionArbitroServiceImpl implements DesignacionArbitroService 
 
         List<DesignacionArbitro> existentes = repository
                 .findByPartido_IdPartido(partido.getIdPartido(), Pageable.unpaged()).getContent();
-        boolean yaSolicitado = existentes.stream().anyMatch(d ->
-                d.getArbitro() != null
-                        && arbitro.getIdArbitro().equals(d.getArbitro().getIdArbitro())
-                        && (d.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.SOLICITADO
-                        || d.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.ACEPTADO)
-        );
-        if (yaSolicitado) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Ya enviaste una solicitud pendiente a este árbitro para este partido.");
+
+        DesignacionArbitro target;
+        if (!existentes.isEmpty()) {
+            DesignacionArbitro existing = existentes.get(0);
+            boolean mismoArbitroPendiente = existing.getArbitro() != null
+                    && arbitro.getIdArbitro().equals(existing.getArbitro().getIdArbitro())
+                    && existing.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.SOLICITADO;
+            if (mismoArbitroPendiente) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "Ya enviaste una solicitud pendiente a este árbitro para este partido.");
+            }
+            // Reutiliza el registro único del partido para permitir reemplazos tras rechazo o demora
+            existing.setArbitro(arbitro);
+            existing.setMontoHonorario(obj.getMontoHonorario() != null ? obj.getMontoHonorario() : arbitro.getTarifaPorPartido());
+            existing.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.SOLICITADO);
+            existing.setEstadoPagoHonorario(DesignacionArbitro.EstadoPagoHonorario.PENDIENTE);
+            existing.setFechaPago(null);
+            target = existing;
+        } else {
+            obj.setIdDesignacion(null);
+            obj.setPartido(partido);
+            obj.setArbitro(arbitro);
+            if (obj.getMontoHonorario() == null) {
+                obj.setMontoHonorario(arbitro.getTarifaPorPartido());
+            }
+            obj.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.SOLICITADO);
+            obj.setEstadoPagoHonorario(DesignacionArbitro.EstadoPagoHonorario.PENDIENTE);
+            target = obj;
         }
 
-        if (obj.getMontoHonorario() == null) {
-            obj.setMontoHonorario(arbitro.getTarifaPorPartido());
-        }
-        if (obj.getEstadoAceptacion() == null) {
-            obj.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.SOLICITADO);
-        }
-        obj.setIdDesignacion(null);
-        DesignacionArbitro saved = repository.save(obj);
+        DesignacionArbitro saved = repository.save(target);
 
         if (arbitro.getUsuario() != null) {
             String matchTitle = partido.getNombrePartido() != null && !partido.getNombrePartido().isBlank()
@@ -137,21 +147,16 @@ public class DesignacionArbitroServiceImpl implements DesignacionArbitroService 
         designacion.setEstadoAceptacion(accepted
                 ? DesignacionArbitro.EstadoAceptacion.ACEPTADO
                 : DesignacionArbitro.EstadoAceptacion.RECHAZADO);
+        if (accepted) {
+            designacion.setEstadoPagoHonorario(DesignacionArbitro.EstadoPagoHonorario.RETENIDO_APP);
+        } else {
+            designacion.setEstadoPagoHonorario(DesignacionArbitro.EstadoPagoHonorario.PENDIENTE);
+        }
         DesignacionArbitro saved = repository.save(designacion);
 
         if (partido != null) {
             if (accepted) {
                 partido.setArbitro(designacion.getArbitro());
-                // Cancelar cualquier otra solicitud pendiente del mismo partido
-                List<DesignacionArbitro> otras = repository
-                        .findByPartido_IdPartido(partido.getIdPartido(), Pageable.unpaged()).getContent();
-                for (DesignacionArbitro otra : otras) {
-                    if (!otra.getIdDesignacion().equals(saved.getIdDesignacion())
-                            && otra.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.SOLICITADO) {
-                        otra.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.RECHAZADO);
-                        repository.save(otra);
-                    }
-                }
             } else if (partido.getArbitro() != null
                     && designacion.getArbitro().getIdArbitro().equals(partido.getArbitro().getIdArbitro())) {
                 partido.setArbitro(null);

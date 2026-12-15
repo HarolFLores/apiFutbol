@@ -24,6 +24,9 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
+import com.example.apifutbol.entity.DesignacionArbitro;
+import com.example.apifutbol.repository.DesignacionArbitroRepository;
+
 
 @Service
 public class PartidoServiceImpl implements PartidoService {
@@ -58,6 +61,12 @@ public class PartidoServiceImpl implements PartidoService {
     @Autowired
     private UsuarioRepository usuarioRepository;
 
+    @Autowired
+    private DesignacionArbitroRepository designacionArbitroRepository;
+
+    @Autowired
+    private TournamentLifecycleService tournamentLifecycleService;
+
     @Transactional(readOnly = true)
     @Override
     public Page<Partido> findAll(Pageable pageable) {
@@ -67,24 +76,29 @@ public class PartidoServiceImpl implements PartidoService {
     @Transactional(readOnly = true)
     public Page<Partido> findPublished(Pageable pageable) {
         var lima = java.time.ZoneId.of("America/Lima");
-        return repository.findPublishedUpcoming(Partido.TipoAcceso.PUBLICO, java.time.LocalDate.now(lima), java.time.LocalTime.now(lima), java.util.List.of(
-                        Partido.EstadoPartido.BUSCANDO_RIVAL,
-                        Partido.EstadoPartido.PROGRAMADO),
-                com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CONFIRMADA, pageable);
+        return repository.findPublishedUpcoming(
+                java.time.LocalDate.now(lima),
+                java.time.LocalTime.now(lima),
+                java.util.List.of(Partido.EstadoPartido.BUSCANDO_RIVAL, Partido.EstadoPartido.PROGRAMADO),
+                com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CONFIRMADA,
+                pageable);
     }
 
     @Transactional(readOnly = true)
     public Page<Partido> findVisibleUpcoming(Long creatorId, Pageable pageable) {
         var lima = java.time.ZoneId.of("America/Lima");
-        return repository.findVisibleUpcoming(Partido.TipoAcceso.PUBLICO, Partido.TipoAcceso.PRIVADO, creatorId,
-                java.time.LocalDate.now(lima), java.time.LocalTime.now(lima),
+        return repository.findVisibleUpcoming(
+                creatorId,
+                java.time.LocalDate.now(lima),
+                java.time.LocalTime.now(lima),
                 java.util.List.of(Partido.EstadoPartido.BUSCANDO_RIVAL, Partido.EstadoPartido.PROGRAMADO),
                 java.util.List.of(Partido.EstadoPartido.PENDIENTE_APROBACION,
                         Partido.EstadoPartido.REPROGRAMACION_REQUERIDA,
                         Partido.EstadoPartido.BUSCANDO_RIVAL, Partido.EstadoPartido.PROGRAMADO),
                 com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CONFIRMADA,
                 java.util.List.of(com.example.apifutbol.entity.ReservaCancha.EstadoReserva.PENDIENTE_APROBACION,
-                        com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CONFIRMADA), pageable);
+                        com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CONFIRMADA),
+                pageable);
     }
 
     @Transactional(readOnly = true)
@@ -103,6 +117,7 @@ public class PartidoServiceImpl implements PartidoService {
             Integer golesVisitante,
             Long idJugadorMvp) {
         Partido partido = this.findById(id);
+        Partido.EstadoPartido estadoAnterior = partido.getEstadoPartido();
 
         boolean isReferee = partido.getArbitro() != null
                 && actorId.equals(partido.getArbitro().getIdArbitro());
@@ -162,9 +177,31 @@ public class PartidoServiceImpl implements PartidoService {
 
         Partido saved = repository.save(partido);
 
+        boolean recienFinalizado = estadoAnterior != Partido.EstadoPartido.FINALIZADO
+                && saved.getEstadoPartido() == Partido.EstadoPartido.FINALIZADO;
+
+        if (recienFinalizado && saved.getArbitro() != null) {
+            var arbitro = saved.getArbitro();
+            int actuales = arbitro.getPartidosArbitrados() == null ? 0 : arbitro.getPartidosArbitrados();
+            arbitro.setPartidosArbitrados(actuales + 1);
+            perfilArbitroRepository.save(arbitro);
+
+            designacionArbitroRepository
+                    .findByPartido_IdPartido(saved.getIdPartido(), Pageable.unpaged())
+                    .getContent()
+                    .stream()
+                    .filter(d -> d.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.ACEPTADO)
+                    .forEach(d -> {
+                        d.setEstadoPagoHonorario(DesignacionArbitro.EstadoPagoHonorario.LIBERADO_PAGADO);
+                        d.setFechaPago(java.time.LocalDateTime.now(java.time.ZoneId.of("America/Lima")));
+                        designacionArbitroRepository.save(d);
+                    });
+        }
+
         // Si pertenece a un torneo y ya finalizó, recalcular la tabla de posiciones automáticamente
         if (saved.getTorneo() != null && saved.getEstadoPartido() == Partido.EstadoPartido.FINALIZADO) {
             recalcularTablaTorneo(saved.getTorneo());
+            tournamentLifecycleService.procesarAvanceTrasFinalizacion(saved);
         }
 
         return saved;

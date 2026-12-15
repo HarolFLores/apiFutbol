@@ -9,7 +9,6 @@ import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
-import java.util.Locale;
 
 @Service
 public class PartidoChallengeService {
@@ -22,6 +21,7 @@ public class PartidoChallengeService {
     private final NotificacionRepository notifications;
 
     public record ChallengeRequest(Long idEquipo) {}
+    public record JoinPrivateRequest(String codigoAcceso, Long idEquipo) {}
     public record OrganizerTeamRequest(Long idEquipo) {}
     public record ChallengeDecision(String decision) {}
     public record ChallengeDto(Long idSolicitudReto, Long idPartido, Long idEquipo, String nombreEquipo,
@@ -37,11 +37,61 @@ public class PartidoChallengeService {
     }
 
     public PartidoChallengeService(PartidoRepository matches, EquipoRepository teams, UsuarioRepository users,
-            MiembroEquipoRepository memberships, SolicitudRetoPartidoRepository challenges,
-            NotificacionRepository notifications) {
+                                   MiembroEquipoRepository memberships, SolicitudRetoPartidoRepository challenges,
+                                   NotificacionRepository notifications) {
         this.matches = matches; this.teams = teams; this.users = users;
         this.memberships = memberships;
         this.challenges = challenges; this.notifications = notifications;
+    }
+
+    /** Une a un equipo invitado a un partido PRIVADO usando el código PIN de 6 dígitos (solo si la sede ya aprobó la reserva). */
+    @Transactional
+    public Partido joinPrivateByCode(Long captainId, JoinPrivateRequest request) {
+        if (request == null || request.codigoAcceso() == null || !request.codigoAcceso().trim().matches("\\d{6}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Ingresa un código privado válido de 6 dígitos.");
+        }
+        if (request.idEquipo() == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecciona el equipo que capitaneas para unirte.");
+        }
+        Partido match = matches.findFirstByCodigoAcceso(request.codigoAcceso().trim())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No existe ningún partido privado con ese código."));
+        if (match.getTipoAcceso() != Partido.TipoAcceso.PRIVADO) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ese partido no es privado.");
+        }
+        if (match.getEstadoPartido() == Partido.EstadoPartido.PENDIENTE_APROBACION
+                || match.getReserva() == null
+                || match.getReserva().getEstadoReserva() != ReservaCancha.EstadoReserva.CONFIRMADA) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La sede todavía no confirma la reserva de este partido privado.");
+        }
+        if (match.getEstadoPartido() != Partido.EstadoPartido.BUSCANDO_RIVAL || match.getEquipoVisitante() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Este partido privado ya tiene rival confirmado.");
+        }
+
+        Equipo team = teams.findDetailedById(request.idEquipo()).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "No encontramos tu equipo."));
+        if (team.getCapitan() == null || !captainId.equals(team.getCapitan().getIdUsuario())) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo el capitán del equipo puede aceptar un partido privado.");
+        }
+
+        ensureOrganizerTeam(match);
+        if (match.getEquipoLocal() != null && match.getEquipoLocal().getIdEquipo().equals(team.getIdEquipo())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ese equipo ya organiza este partido.");
+        }
+        String format = match.getFormato() == null ? "" : match.getFormato().replaceAll("\\D", "");
+        String teamFormat = team.getFormatoPreferido() == null ? "" : team.getFormatoPreferido().replaceAll("\\D", "");
+        if (!teamFormat.isBlank() && !format.isBlank() && !teamFormat.equals(format)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La modalidad de tu equipo no coincide con la del partido.");
+        }
+
+        match.setEquipoVisitante(team);
+        match.setEstadoPartido(Partido.EstadoPartido.PROGRAMADO);
+        match.setMensajeEstado("Match privado confirmado con " + team.getNombre() + ".");
+        Partido saved = matches.save(match);
+
+        notify(match.getCreador(), "¡Match privado confirmado!",
+                team.getNombre() + " ingresó tu código privado y confirmó el partido.",
+                "match_detail/" + saved.getIdPartido());
+        return saved;
     }
 
     @Transactional
@@ -69,7 +119,7 @@ public class PartidoChallengeService {
         Partido match = matches.findById(matchId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Partido no encontrado."));
         if (match.getTipoAcceso() != Partido.TipoAcceso.PUBLICO)
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Este partido es privado.");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Este partido es privado. Solo puedes unirte con el código PIN.");
         if (request == null || request.idEquipo() == null)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecciona el equipo que lanzará el reto.");
         Equipo team = teams.findDetailedById(request.idEquipo()).orElseThrow(() ->
@@ -78,8 +128,6 @@ public class PartidoChallengeService {
         if (!isCaptain)
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Solo el capitán del equipo puede enviar este reto.");
 
-        // A retry after a slow response must return the existing request instead
-        // of failing because the match has since moved to PROGRAMADO.
         SolicitudRetoPartido challenge = challenges.findByPartido_IdPartidoAndEquipoRetador_IdEquipo(matchId, team.getIdEquipo())
                 .orElse(null);
         if (challenge != null && challenge.getEstado() == SolicitudRetoPartido.Estado.PENDIENTE) return challenge;
@@ -160,15 +208,9 @@ public class PartidoChallengeService {
         return challenge;
     }
 
-    private Partido findChallengeable(Long id) {
-        Partido match = matches.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Partido no encontrado."));
-        validateChallengeable(match);
-        return match;
-    }
-
     private void validateChallengeable(Partido match) {
         if (match.getTipoAcceso() != Partido.TipoAcceso.PUBLICO)
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Este partido es privado.");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Este partido es privado.");
         boolean openState = match.getEstadoPartido() == Partido.EstadoPartido.BUSCANDO_RIVAL
                 || match.getEstadoPartido() == Partido.EstadoPartido.PROGRAMADO;
         if (!openState || match.getEquipoVisitante() != null)
@@ -187,8 +229,8 @@ public class PartidoChallengeService {
             return;
         }
         String reason = ownedTeams.isEmpty()
-                ? "El organizador debe asociar un equipo a este partido antes de recibir retos."
-                : "El organizador tiene varios equipos; debe elegir cuál representa este partido antes de recibir retos.";
+                ? "El organizador debe asociar un equipo a este partido antes de confirmar el rival."
+                : "El organizador tiene varios equipos; debe elegir cuál representa este partido primero.";
         throw new ResponseStatusException(HttpStatus.CONFLICT, reason);
     }
 

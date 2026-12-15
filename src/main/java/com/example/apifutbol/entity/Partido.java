@@ -61,6 +61,18 @@ public class Partido {
 
     @Builder.Default
     @Enumerated(EnumType.STRING)
+    @Column(name = "modalidad_apuesta", length = 30)
+    private ModalidadApuesta modalidadApuesta = ModalidadApuesta.SOLO_CANCHA;
+
+    @Column(name = "monto_apuesta", precision = 8, scale = 2)
+    private java.math.BigDecimal montoApuesta;
+
+    @Column(name = "nota_apuesta", length = 250)
+    private String notaApuesta;
+
+
+    @Builder.Default
+    @Enumerated(EnumType.STRING)
     @Column(name = "tipo_acceso", length = 15)
     private TipoAcceso tipoAcceso = TipoAcceso.PUBLICO;
 
@@ -104,6 +116,12 @@ public class Partido {
 
     public enum TipoPartido { AMISTOSO, RETO_APUESTA, TORNEO }
     public enum TipoAcceso { PUBLICO, PRIVADO }
+    public enum ModalidadApuesta {
+        SOLO_CANCHA,
+        PERDEDOR_PAGA_CANCHA,
+        APUESTA_POR_PERSONA,
+        APUESTA_POR_EQUIPO
+    }
 
     public enum EstadoPartido { PENDIENTE_APROBACION, REPROGRAMACION_REQUERIDA, BUSCANDO_RIVAL, PROGRAMADO, EN_VIVO_1T, ENTRETIEMPO, EN_VIVO_2T, FINALIZADO, SUSPENDIDO, CANCELADO }
 }

@@ -28,7 +28,8 @@ public class PartidoReservationWorkflowService {
 
     public record CreateRequest(Long idCancha, String nombrePartido, LocalDate fechaPartido, LocalTime horaPartido,
                                 Integer duracionHoras, String formato, BigDecimal costoPorJugador,
-                                String tipoAcceso, String codigoAcceso, Long idEquipoLocal) {}
+                                String tipoAcceso, String codigoAcceso, Long idEquipoLocal,
+                                String modalidadApuesta, BigDecimal montoApuesta, String notaApuesta) {}
     public record AvailabilityRequest(Long idCancha, LocalDate fecha, LocalTime horaInicio, Integer duracionHoras, String formato) {}
     public record TimeOption(LocalDate fecha, LocalTime horaInicio, LocalTime horaFin, BigDecimal tarifaHora) {}
     public record AvailabilityResponse(boolean disponible, String mensaje, LocalTime horaFin,
@@ -39,9 +40,9 @@ public class PartidoReservationWorkflowService {
     public record RescheduleRequest(LocalDate fecha, LocalTime horaInicio) {}
 
     public PartidoReservationWorkflowService(PartidoRepository partidos, ReservaCanchaRepository reservas,
-            CanchaRepository canchas, TurnoCanchaRepository turnos, UsuarioRepository usuarios,
-            NotificacionRepository notificaciones, com.example.apifutbol.service.ReservationEmailService emails,
-            EquipoRepository equipos) {
+                                             CanchaRepository canchas, TurnoCanchaRepository turnos, UsuarioRepository usuarios,
+                                             NotificacionRepository notificaciones, com.example.apifutbol.service.ReservationEmailService emails,
+                                             EquipoRepository equipos) {
         this.partidos = partidos; this.reservas = reservas; this.canchas = canchas; this.turnos = turnos;
         this.usuarios = usuarios; this.notificaciones = notificaciones; this.emails = emails; this.equipos = equipos;
     }
@@ -75,6 +76,22 @@ public class PartidoReservationWorkflowService {
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Selecciona un equipo que capitaneas para publicar el partido y recibir retos.");
         }
+
+        Partido.ModalidadApuesta modalidad = Partido.ModalidadApuesta.SOLO_CANCHA;
+        if (request.modalidadApuesta() != null && !request.modalidadApuesta().isBlank()) {
+            try {
+                modalidad = Partido.ModalidadApuesta.valueOf(request.modalidadApuesta().trim().toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Modalidad de apuesta no válida.");
+            }
+        }
+        BigDecimal montoApuesta = request.montoApuesta();
+        if (montoApuesta != null && montoApuesta.signum() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El monto de la apuesta no puede ser negativo.");
+        }
+        String notaApuesta = request.notaApuesta() == null || request.notaApuesta().isBlank()
+                ? null : request.notaApuesta().trim().substring(0, Math.min(request.notaApuesta().trim().length(), 250));
+
         Cancha court = canchas.findByIdForUpdate(request.idCancha()).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No existe la cancha."));
         LocalTime end = request.horaPartido().plusHours(request.duracionHoras());
         String reason = availabilityReason(court, request.fechaPartido(), request.horaPartido(), end, request.formato());
@@ -89,16 +106,28 @@ public class PartidoReservationWorkflowService {
                 .montoTotal(total).montoAdelanto(BigDecimal.ZERO).metodoPago(ReservaCancha.MetodoPago.EFECTIVO)
                 .estadoReserva(ReservaCancha.EstadoReserva.PENDIENTE_APROBACION).fechaCreacion(LocalDateTime.now(LIMA)).build();
         reservation = reservas.save(reservation);
+
+        String privatePin = null;
+        if (request.tipoAcceso().equalsIgnoreCase("PRIVADO")) {
+            String requested = request.codigoAcceso() == null ? "" : request.codigoAcceso().trim();
+            privatePin = (requested.matches("\\d{6}") && !partidos.existsByCodigoAcceso(requested))
+                    ? requested : uniquePrivateCode();
+        }
+
         Partido party = Partido.builder().creador(creator).equipoLocal(localTeam).reserva(reservation)
-                .tipoPartido(Partido.TipoPartido.AMISTOSO).fechaPartido(request.fechaPartido()).horaPartido(request.horaPartido())
+                .tipoPartido(modalidad == Partido.ModalidadApuesta.SOLO_CANCHA ? Partido.TipoPartido.AMISTOSO : Partido.TipoPartido.RETO_APUESTA)
+                .modalidadApuesta(modalidad)
+                .montoApuesta(montoApuesta)
+                .notaApuesta(notaApuesta)
+                .fechaPartido(request.fechaPartido()).horaPartido(request.horaPartido())
                 .nombrePartido(request.nombrePartido() == null || request.nombrePartido().isBlank() ? null : request.nombrePartido().trim())
                 .formato(request.formato()).duracionHoras(request.duracionHoras()).costoPorJugador(request.costoPorJugador())
                 .tipoAcceso(Partido.TipoAcceso.valueOf(request.tipoAcceso().toUpperCase(Locale.ROOT)))
-                .codigoAcceso(request.tipoAcceso().equalsIgnoreCase("PRIVADO") ? uniquePrivateCode() : null)
+                .codigoAcceso(privatePin)
                 .estadoPartido(Partido.EstadoPartido.PENDIENTE_APROBACION).fechaCreacion(LocalDateTime.now(LIMA)).build();
         party = partidos.save(party);
         notifyUser(court.getLocal().getPropietario(), "Nueva solicitud de partido", party.getNombrePartido() == null ? "Un jugador solicita reservar " + court.getNombreCancha() : party.getNombrePartido() + " solicita " + court.getNombreCancha(), "partidos/solicitudes-sede");
-        emails.sendStatus(reservation, "Tu solicitud de partido fue enviada al dueño de la sede. Se publicará cuando confirme la cancha y el horario.");
+        emails.sendStatus(reservation, "Tu solicitud de partido fue enviada al dueño de la sede. Se habilitará cuando confirme la cancha y el horario.");
         return party;
     }
 
@@ -118,8 +147,6 @@ public class PartidoReservationWorkflowService {
         boolean accepting = decision.decision().equalsIgnoreCase("ACEPTAR");
         boolean rejecting = decision.decision().equalsIgnoreCase("RECHAZAR");
         if (!accepting && !rejecting) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Decisión no válida.");
-        // The owner UI can retry after a slow response. Return the committed result
-        // for the same decision instead of reporting a misleading HTTP 409.
         if (accepting && party.getEstadoPartido() == Partido.EstadoPartido.BUSCANDO_RIVAL
                 && reservation.getEstadoReserva() == ReservaCancha.EstadoReserva.CONFIRMADA) return party;
         if (rejecting && party.getEstadoPartido() == Partido.EstadoPartido.REPROGRAMACION_REQUERIDA
@@ -129,9 +156,12 @@ public class PartidoReservationWorkflowService {
         if (accepting) {
             reservation.setEstadoReserva(ReservaCancha.EstadoReserva.CONFIRMADA);
             party.setEstadoPartido(Partido.EstadoPartido.BUSCANDO_RIVAL);
-            party.setMensajeEstado("La sede confirmó la reserva; el partido ya está publicado.");
-            notifyUser(party.getCreador(), "Tu partido fue aceptado", "La sede confirmó la cancha y el horario. Tu partido ya está publicado.", "match_detail/" + party.getIdPartido());
-            emails.sendStatus(reservation, "El dueño aceptó tu solicitud. El partido ya está publicado.");
+            String msg = party.getTipoAcceso() == Partido.TipoAcceso.PRIVADO
+                    ? "La sede confirmó la reserva. Comparte tu código PIN con tu amigo para hacer match."
+                    : "La sede confirmó la reserva; el partido ya está publicado.";
+            party.setMensajeEstado(msg);
+            notifyUser(party.getCreador(), "Tu partido fue aceptado", msg, "match_detail/" + party.getIdPartido());
+            emails.sendStatus(reservation, msg);
         } else {
             reservation.setEstadoReserva(ReservaCancha.EstadoReserva.CANCELADA);
             party.setEstadoPartido(Partido.EstadoPartido.REPROGRAMACION_REQUERIDA);
@@ -187,14 +217,6 @@ public class PartidoReservationWorkflowService {
         String modality = court.getModalidad() == null ? "" : court.getModalidad().name();
         if (f11) return modality.contains("11") || (court.getLocal() != null && Boolean.TRUE.equals(court.getLocal().getFutbol11Habilitado()));
         return modality.contains("7") || modality.contains("11");
-    }
-
-    private Partido ownedPending(Long ownerId, Long partyId) {
-        Partido party = partidos.findById(partyId).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Partido no encontrado."));
-        if (party.getReserva() == null || party.getReserva().getCancha().getLocal().getPropietario() == null
-                || !ownerId.equals(party.getReserva().getCancha().getLocal().getPropietario().getIdUsuario())) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "No administras esta reserva.");
-        if (party.getEstadoPartido() != Partido.EstadoPartido.PENDIENTE_APROBACION) throw new ResponseStatusException(HttpStatus.CONFLICT, "La solicitud ya fue resuelta.");
-        return party;
     }
 
     private void validateRequest(Long courtId, LocalDate date, LocalTime start, Integer hours, String format, BigDecimal cost, String access, String code) {
