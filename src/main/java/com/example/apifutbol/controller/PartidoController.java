@@ -1,51 +1,71 @@
 package com.example.apifutbol.controller;
 
 import com.example.apifutbol.entity.Partido;
-import com.example.apifutbol.service.impl.PartidoServiceImpl;
 import com.example.apifutbol.service.PartidoReservationWorkflowService;
+import com.example.apifutbol.service.impl.PartidoServiceImpl;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.security.access.prepost.PreAuthorize;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/partidos")
 @CrossOrigin(origins = "*")
 public class PartidoController {
+
+    public record LiveMatchUpdateRequest(
+            String estadoPartido,
+            Integer golesLocal,
+            Integer golesVisitante,
+            Long idJugadorMvp
+    ) {}
+
     public record PartyDto(Long idPartido, String nombrePartido, String formato, Integer duracionHoras,
-            java.math.BigDecimal costoPorJugador, String tipoAcceso, String codigoAcceso,
-            java.time.LocalDate fechaPartido, java.time.LocalTime horaPartido, String estadoPartido,
-            String mensajeEstado, Long idReserva, String estadoReserva, Long idCancha, String nombreCancha,
-            String nombreSede, String nombreCreador, java.time.LocalTime horaFin,
-            Long idEquipoLocal, String nombreEquipoLocal, Long idEquipoVisitante, String nombreEquipoVisitante,
-            Long idCreador) {
+                           java.math.BigDecimal costoPorJugador, String tipoAcceso, String codigoAcceso,
+                           java.time.LocalDate fechaPartido, java.time.LocalTime horaPartido, String estadoPartido,
+                           String mensajeEstado, Long idReserva, String estadoReserva, Long idCancha, String nombreCancha,
+                           String nombreSede, String nombreCreador, java.time.LocalTime horaFin,
+                           Long idEquipoLocal, String nombreEquipoLocal, Long idEquipoVisitante, String nombreEquipoVisitante,
+                           Long idCreador, Integer golesLocal, Integer golesVisitante, Long idArbitro, String nombreArbitro) {
         static PartyDto from(Partido party, boolean includePrivateCode) {
             var reservation = party.getReserva();
             var court = reservation == null ? null : reservation.getCancha();
-            return new PartyDto(party.getIdPartido(), party.getNombrePartido(), party.getFormato(), party.getDuracionHoras(),
+            var arbitro = party.getArbitro();
+            String nombreArbitro = null;
+            if (arbitro != null && arbitro.getUsuario() != null) {
+                nombreArbitro = (arbitro.getUsuario().getNombres() + " " + arbitro.getUsuario().getApellidos()).trim();
+            }
+            return new PartyDto(
+                    party.getIdPartido(), party.getNombrePartido(), party.getFormato(), party.getDuracionHoras(),
                     party.getCostoPorJugador(), party.getTipoAcceso() == null ? "PUBLICO" : party.getTipoAcceso().name(),
                     includePrivateCode ? party.getCodigoAcceso() : null, party.getFechaPartido(), party.getHoraPartido(),
                     party.getEstadoPartido() == null ? null : party.getEstadoPartido().name(), party.getMensajeEstado(),
                     reservation == null ? null : reservation.getIdReserva(),
                     reservation == null || reservation.getEstadoReserva() == null ? null : reservation.getEstadoReserva().name(),
                     court == null ? null : court.getIdCancha(),
-                    court == null ? null : court.getNombreCancha(), court == null ? null : court.getLocal().getNombreComercial(),
+                    court == null ? null : court.getNombreCancha(),
+                    court == null || court.getLocal() == null ? null : court.getLocal().getNombreComercial(),
                     party.getCreador() == null ? null : (party.getCreador().getNombres() + " " + party.getCreador().getApellidos()).trim(),
                     reservation == null ? null : reservation.getHoraFin(),
                     party.getEquipoLocal() == null ? null : party.getEquipoLocal().getIdEquipo(),
                     party.getEquipoLocal() == null ? null : party.getEquipoLocal().getNombre(),
                     party.getEquipoVisitante() == null ? null : party.getEquipoVisitante().getIdEquipo(),
                     party.getEquipoVisitante() == null ? null : party.getEquipoVisitante().getNombre(),
-                    party.getCreador() == null ? null : party.getCreador().getIdUsuario());
+                    party.getCreador() == null ? null : party.getCreador().getIdUsuario(),
+                    party.getGolesLocal() == null ? 0 : party.getGolesLocal(),
+                    party.getGolesVisitante() == null ? 0 : party.getGolesVisitante(),
+                    arbitro == null ? null : arbitro.getIdArbitro(),
+                    nombreArbitro
+            );
         }
     }
 
@@ -78,15 +98,14 @@ public class PartidoController {
     /** Public matches plus the requesting player's own private, pending or approved matches. */
     @GetMapping("/visibles")
     public ResponseEntity<Page<PartyDto>> findVisibleUpcoming(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam(value = "offset", defaultValue = "0") int pageNumber,
-            @RequestParam(value = "limit", defaultValue = "10") int pageSize) {
+                                                              @RequestParam(value = "offset", defaultValue = "0") int pageNumber,
+                                                              @RequestParam(value = "limit", defaultValue = "10") int pageSize) {
         Long creatorId = jwt == null ? null : Long.valueOf(jwt.getSubject());
         Pageable pageable = PageRequest.of(pageNumber, Math.max(1, Math.min(pageSize, 50)));
         return ResponseEntity.ok(service.findVisibleUpcoming(creatorId, pageable)
                 .map(party -> PartyDto.from(party, creatorId != null && party.getCreador() != null
                         && creatorId.equals(party.getCreador().getIdUsuario()))));
     }
-
 
     @GetMapping("/disponibilidad")
     public ResponseEntity<PartidoReservationWorkflowService.AvailabilityResponse> availability(
@@ -99,9 +118,26 @@ public class PartidoController {
     @PostMapping("/solicitudes")
     @PreAuthorize("hasAnyRole('CAPITAN','JUGADOR_CON_EQUIPO','JUGADOR_LIBRE')")
     public ResponseEntity<PartyDto> requestMatch(@AuthenticationPrincipal Jwt jwt,
-            @RequestBody PartidoReservationWorkflowService.CreateRequest request) {
+                                                 @RequestBody PartidoReservationWorkflowService.CreateRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(PartyDto.from(workflow.create(Long.valueOf(jwt.getSubject()), request), true));
+    }
+
+    @PutMapping("/{id}/estado-vivo")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<PartyDto> updateLiveState(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long id,
+            @RequestBody LiveMatchUpdateRequest request) {
+        Partido updated = service.actualizarEstadoEnVivo(
+                id,
+                Long.valueOf(jwt.getSubject()),
+                request == null ? null : request.estadoPartido(),
+                request == null ? null : request.golesLocal(),
+                request == null ? null : request.golesVisitante(),
+                request == null ? null : request.idJugadorMvp()
+        );
+        return ResponseEntity.ok(PartyDto.from(updated, false));
     }
 
     @PostMapping("/{id}/retos")
@@ -116,7 +152,7 @@ public class PartidoController {
     @PutMapping("/{id}/equipo-local")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Partido> assignOrganizerTeam(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
-            @RequestBody com.example.apifutbol.service.PartidoChallengeService.OrganizerTeamRequest request) {
+                                                       @RequestBody com.example.apifutbol.service.PartidoChallengeService.OrganizerTeamRequest request) {
         return ResponseEntity.ok(challengeService.assignOrganizerTeam(Long.valueOf(jwt.getSubject()), id, request));
     }
 
@@ -139,8 +175,8 @@ public class PartidoController {
     @GetMapping("/solicitudes-sede")
     @PreAuthorize("hasRole('ADMIN_CANCHA')")
     public ResponseEntity<Page<PartyDto>> ownerPending(@AuthenticationPrincipal Jwt jwt,
-            @RequestParam(value = "offset", defaultValue = "0") int offset,
-            @RequestParam(value = "limit", defaultValue = "50") int limit) {
+                                                       @RequestParam(value = "offset", defaultValue = "0") int offset,
+                                                       @RequestParam(value = "limit", defaultValue = "50") int limit) {
         return ResponseEntity.ok(workflow.ownerPending(Long.valueOf(jwt.getSubject()), PageRequest.of(offset, limit))
                 .map(party -> PartyDto.from(party, false)));
     }
@@ -148,27 +184,29 @@ public class PartidoController {
     @PostMapping("/{id}/decision-sede")
     @PreAuthorize("hasRole('ADMIN_CANCHA')")
     public ResponseEntity<PartyDto> venueDecision(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
-            @RequestBody PartidoReservationWorkflowService.VenueDecision decision) {
+                                                  @RequestBody PartidoReservationWorkflowService.VenueDecision decision) {
         return ResponseEntity.ok(PartyDto.from(workflow.decide(Long.valueOf(jwt.getSubject()), id, decision), false));
     }
 
     @PostMapping("/{id}/reprogramar")
     @PreAuthorize("hasAnyRole('CAPITAN','JUGADOR_CON_EQUIPO','JUGADOR_LIBRE')")
     public ResponseEntity<PartyDto> reschedule(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id,
-            @RequestBody PartidoReservationWorkflowService.RescheduleRequest request) {
+                                               @RequestBody PartidoReservationWorkflowService.RescheduleRequest request) {
         return ResponseEntity.ok(PartyDto.from(workflow.reschedule(Long.valueOf(jwt.getSubject()), id, request), false));
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<Partido> findById(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         Partido party = service.findById(id);
-        boolean creator = jwt != null && party.getCreador() != null && Long.valueOf(jwt.getSubject()).equals(party.getCreador().getIdUsuario());
-        boolean owner = jwt != null && party.getReserva() != null && party.getReserva().getCancha().getLocal().getPropietario() != null
-                && Long.valueOf(jwt.getSubject()).equals(party.getReserva().getCancha().getLocal().getPropietario().getIdUsuario());
+        Long userId = jwt == null ? null : Long.valueOf(jwt.getSubject());
+        boolean creator = userId != null && party.getCreador() != null && userId.equals(party.getCreador().getIdUsuario());
+        boolean owner = userId != null && party.getReserva() != null && party.getReserva().getCancha().getLocal().getPropietario() != null
+                && userId.equals(party.getReserva().getCancha().getLocal().getPropietario().getIdUsuario());
+        boolean referee = userId != null && party.getArbitro() != null && userId.equals(party.getArbitro().getIdArbitro());
         boolean hidden = party.getEstadoPartido() == Partido.EstadoPartido.PENDIENTE_APROBACION
                 || party.getEstadoPartido() == Partido.EstadoPartido.REPROGRAMACION_REQUERIDA
                 || party.getEstadoPartido() == Partido.EstadoPartido.CANCELADO;
-        if ((party.getTipoAcceso() == Partido.TipoAcceso.PRIVADO || hidden) && !creator && !owner)
+        if ((party.getTipoAcceso() == Partido.TipoAcceso.PRIVADO || hidden) && !creator && !owner && !referee)
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Partido no encontrado.");
         return ResponseEntity.ok(party);
     }
@@ -176,14 +214,15 @@ public class PartidoController {
     @GetMapping("/{id}/resumen")
     public ResponseEntity<PartyDto> findSummary(@AuthenticationPrincipal Jwt jwt, @PathVariable Long id) {
         Partido party = service.findById(id);
-        boolean creator = jwt != null && party.getCreador() != null
-                && Long.valueOf(jwt.getSubject()).equals(party.getCreador().getIdUsuario());
-        boolean owner = jwt != null && party.getReserva() != null && party.getReserva().getCancha().getLocal().getPropietario() != null
-                && Long.valueOf(jwt.getSubject()).equals(party.getReserva().getCancha().getLocal().getPropietario().getIdUsuario());
+        Long userId = jwt == null ? null : Long.valueOf(jwt.getSubject());
+        boolean creator = userId != null && party.getCreador() != null && userId.equals(party.getCreador().getIdUsuario());
+        boolean owner = userId != null && party.getReserva() != null && party.getReserva().getCancha().getLocal().getPropietario() != null
+                && userId.equals(party.getReserva().getCancha().getLocal().getPropietario().getIdUsuario());
+        boolean referee = userId != null && party.getArbitro() != null && userId.equals(party.getArbitro().getIdArbitro());
         boolean hidden = party.getEstadoPartido() == Partido.EstadoPartido.PENDIENTE_APROBACION
                 || party.getEstadoPartido() == Partido.EstadoPartido.REPROGRAMACION_REQUERIDA
                 || party.getEstadoPartido() == Partido.EstadoPartido.CANCELADO;
-        if ((party.getTipoAcceso() == Partido.TipoAcceso.PRIVADO || hidden) && !creator && !owner)
+        if ((party.getTipoAcceso() == Partido.TipoAcceso.PRIVADO || hidden) && !creator && !owner && !referee)
             throw new org.springframework.web.server.ResponseStatusException(HttpStatus.NOT_FOUND, "Partido no encontrado.");
         return ResponseEntity.ok(PartyDto.from(party, creator));
     }

@@ -1,21 +1,41 @@
 package com.example.apifutbol.service.impl;
 
+import com.example.apifutbol.entity.Equipo;
 import com.example.apifutbol.entity.Partido;
-import com.example.apifutbol.repository.PartidoRepository;
+import com.example.apifutbol.entity.TablaPosicionTorneo;
+import com.example.apifutbol.entity.Torneo;
 import com.example.apifutbol.repository.EquipoRepository;
+import com.example.apifutbol.repository.PartidoRepository;
 import com.example.apifutbol.repository.PerfilArbitroRepository;
 import com.example.apifutbol.repository.ReservaCanchaRepository;
+import com.example.apifutbol.repository.TablaPosicionTorneoRepository;
 import com.example.apifutbol.repository.TorneoRepository;
 import com.example.apifutbol.repository.UsuarioRepository;
 import com.example.apifutbol.service.PartidoService;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class PartidoServiceImpl implements PartidoService {
+
+    private static final Set<Partido.EstadoPartido> ALLOWED_LIVE_STATES = Set.of(
+            Partido.EstadoPartido.PROGRAMADO,
+            Partido.EstadoPartido.EN_VIVO_1T,
+            Partido.EstadoPartido.ENTRETIEMPO,
+            Partido.EstadoPartido.EN_VIVO_2T,
+            Partido.EstadoPartido.FINALIZADO,
+            Partido.EstadoPartido.SUSPENDIDO
+    );
 
     @Autowired
     private PartidoRepository repository;
@@ -33,6 +53,9 @@ public class PartidoServiceImpl implements PartidoService {
     private TorneoRepository torneoRepository;
 
     @Autowired
+    private TablaPosicionTorneoRepository tablaPosicionTorneoRepository;
+
+    @Autowired
     private UsuarioRepository usuarioRepository;
 
     @Transactional(readOnly = true)
@@ -45,8 +68,8 @@ public class PartidoServiceImpl implements PartidoService {
     public Page<Partido> findPublished(Pageable pageable) {
         var lima = java.time.ZoneId.of("America/Lima");
         return repository.findPublishedUpcoming(Partido.TipoAcceso.PUBLICO, java.time.LocalDate.now(lima), java.time.LocalTime.now(lima), java.util.List.of(
-                Partido.EstadoPartido.BUSCANDO_RIVAL,
-                Partido.EstadoPartido.PROGRAMADO),
+                        Partido.EstadoPartido.BUSCANDO_RIVAL,
+                        Partido.EstadoPartido.PROGRAMADO),
                 com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CONFIRMADA, pageable);
     }
 
@@ -69,6 +92,168 @@ public class PartidoServiceImpl implements PartidoService {
     public Partido findById(Long id) {
         return repository.findById(id)
                 .orElseThrow(() -> new RuntimeException("Partido no encontrado."));
+    }
+
+    @Transactional
+    public Partido actualizarEstadoEnVivo(
+            Long id,
+            Long actorId,
+            String estadoPartido,
+            Integer golesLocal,
+            Integer golesVisitante,
+            Long idJugadorMvp) {
+        Partido partido = this.findById(id);
+
+        boolean isReferee = partido.getArbitro() != null
+                && actorId.equals(partido.getArbitro().getIdArbitro());
+        boolean isCreator = partido.getCreador() != null
+                && actorId.equals(partido.getCreador().getIdUsuario());
+        boolean isHomeCaptain = partido.getEquipoLocal() != null
+                && partido.getEquipoLocal().getCapitan() != null
+                && actorId.equals(partido.getEquipoLocal().getCapitan().getIdUsuario());
+        boolean isVenueOwner = partido.getReserva() != null
+                && partido.getReserva().getCancha() != null
+                && partido.getReserva().getCancha().getLocal() != null
+                && partido.getReserva().getCancha().getLocal().getPropietario() != null
+                && actorId.equals(partido.getReserva().getCancha().getLocal().getPropietario().getIdUsuario());
+        boolean isTournamentVenueOwner = partido.getTorneo() != null
+                && partido.getTorneo().getLocal() != null
+                && partido.getTorneo().getLocal().getPropietario() != null
+                && actorId.equals(partido.getTorneo().getLocal().getPropietario().getIdUsuario());
+        boolean isTournamentOrganizer = partido.getTorneo() != null
+                && partido.getTorneo().getOrganizador() != null
+                && actorId.equals(partido.getTorneo().getOrganizador().getIdUsuario());
+
+        if (!isReferee && !isVenueOwner && !isCreator && !isHomeCaptain && !isTournamentVenueOwner && !isTournamentOrganizer) {
+            throw new AccessDeniedException(
+                    "Solo el árbitro designado, el dueño de la sede o el organizador pueden controlar el partido en vivo.");
+        }
+
+        if (estadoPartido != null && !estadoPartido.isBlank()) {
+            Partido.EstadoPartido parsed;
+            try {
+                parsed = Partido.EstadoPartido.valueOf(estadoPartido.trim().toUpperCase());
+            } catch (IllegalArgumentException ex) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Estado de partido no válido: " + estadoPartido);
+            }
+            if (!ALLOWED_LIVE_STATES.contains(parsed)) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "No se puede cambiar al estado: " + parsed);
+            }
+            partido.setEstadoPartido(parsed);
+        }
+
+        if (golesLocal != null) {
+            if (golesLocal < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Los goles locales no pueden ser negativos.");
+            }
+            partido.setGolesLocal(golesLocal);
+        }
+        if (golesVisitante != null) {
+            if (golesVisitante < 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Los goles visitantes no pueden ser negativos.");
+            }
+            partido.setGolesVisitante(golesVisitante);
+        }
+        if (idJugadorMvp != null) {
+            var mvp = usuarioRepository.findById(idJugadorMvp)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Jugador MVP no encontrado."));
+            partido.setJugadorMvp(mvp);
+        }
+
+        Partido saved = repository.save(partido);
+
+        // Si pertenece a un torneo y ya finalizó, recalcular la tabla de posiciones automáticamente
+        if (saved.getTorneo() != null && saved.getEstadoPartido() == Partido.EstadoPartido.FINALIZADO) {
+            recalcularTablaTorneo(saved.getTorneo());
+        }
+
+        return saved;
+    }
+
+    private void recalcularTablaTorneo(Torneo torneo) {
+        Long torneoId = torneo.getIdTorneo();
+        List<Partido> partidos = repository.findByTorneo_IdTorneo(torneoId, Pageable.unpaged()).getContent();
+
+        Map<Long, Equipo> equiposById = new LinkedHashMap<>();
+        for (Partido p : partidos) {
+            if (p.getEquipoLocal() != null) {
+                equiposById.put(p.getEquipoLocal().getIdEquipo(), p.getEquipoLocal());
+            }
+            if (p.getEquipoVisitante() != null) {
+                equiposById.put(p.getEquipoVisitante().getIdEquipo(), p.getEquipoVisitante());
+            }
+        }
+
+        Map<Long, TablaPosicionTorneo> tablaByEquipo = new LinkedHashMap<>();
+        List<TablaPosicionTorneo> existentes = tablaPosicionTorneoRepository
+                .findByTorneo_IdTorneo(torneoId, Pageable.unpaged()).getContent();
+
+        for (TablaPosicionTorneo row : existentes) {
+            if (row.getEquipo() != null) {
+                row.setPartidosJugados(0);
+                row.setGanados(0);
+                row.setEmpatados(0);
+                row.setPerdidos(0);
+                row.setGolesFavor(0);
+                row.setGolesContra(0);
+                row.setPuntos(0);
+                tablaByEquipo.put(row.getEquipo().getIdEquipo(), row);
+            }
+        }
+
+        for (Map.Entry<Long, Equipo> entry : equiposById.entrySet()) {
+            tablaByEquipo.computeIfAbsent(entry.getKey(), teamId -> TablaPosicionTorneo.builder()
+                    .id(new TablaPosicionTorneo.TablaPosicionTorneoId(torneoId, teamId))
+                    .torneo(torneo)
+                    .equipo(entry.getValue())
+                    .partidosJugados(0)
+                    .ganados(0)
+                    .empatados(0)
+                    .perdidos(0)
+                    .golesFavor(0)
+                    .golesContra(0)
+                    .puntos(0)
+                    .build());
+        }
+
+        for (Partido p : partidos) {
+            if (p.getEstadoPartido() != Partido.EstadoPartido.FINALIZADO
+                    || p.getEquipoLocal() == null
+                    || p.getEquipoVisitante() == null) {
+                continue;
+            }
+            TablaPosicionTorneo local = tablaByEquipo.get(p.getEquipoLocal().getIdEquipo());
+            TablaPosicionTorneo visita = tablaByEquipo.get(p.getEquipoVisitante().getIdEquipo());
+            if (local == null || visita == null) continue;
+
+            int gl = p.getGolesLocal() == null ? 0 : p.getGolesLocal();
+            int gv = p.getGolesVisitante() == null ? 0 : p.getGolesVisitante();
+
+            local.setPartidosJugados(local.getPartidosJugados() + 1);
+            local.setGolesFavor(local.getGolesFavor() + gl);
+            local.setGolesContra(local.getGolesContra() + gv);
+
+            visita.setPartidosJugados(visita.getPartidosJugados() + 1);
+            visita.setGolesFavor(visita.getGolesFavor() + gv);
+            visita.setGolesContra(visita.getGolesContra() + gl);
+
+            if (gl > gv) {
+                local.setGanados(local.getGanados() + 1);
+                local.setPuntos(local.getPuntos() + 3);
+                visita.setPerdidos(visita.getPerdidos() + 1);
+            } else if (gv > gl) {
+                visita.setGanados(visita.getGanados() + 1);
+                visita.setPuntos(visita.getPuntos() + 3);
+                local.setPerdidos(local.getPerdidos() + 1);
+            } else {
+                local.setEmpatados(local.getEmpatados() + 1);
+                local.setPuntos(local.getPuntos() + 1);
+                visita.setEmpatados(visita.getEmpatados() + 1);
+                visita.setPuntos(visita.getPuntos() + 1);
+            }
+        }
+
+        tablaPosicionTorneoRepository.saveAll(tablaByEquipo.values());
     }
 
     @Transactional
@@ -116,24 +301,20 @@ public class PartidoServiceImpl implements PartidoService {
     @Transactional
     public Partido createForCaptain(Long captainId, Partido request) {
         if (request.getEquipoLocal() == null || request.getEquipoLocal().getIdEquipo() == null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.BAD_REQUEST, "Indica el equipo que lanza el reto.");
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica el equipo que lanza el reto.");
         }
         var local = equipoRepository.findById(request.getEquipoLocal().getIdEquipo())
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.NOT_FOUND, "Equipo retador no encontrado."));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Equipo retador no encontrado."));
         if (local.getCapitan() == null || !captainId.equals(local.getCapitan().getIdUsuario())) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "Solo el capitán puede lanzar retos en nombre de su equipo.");
+            throw new AccessDeniedException("Solo el capitán puede lanzar retos en nombre de su equipo.");
         }
         if (request.getEquipoVisitante() != null && request.getEquipoVisitante().getIdEquipo() != null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT,
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
                     "El equipo rival debe aceptar primero el reto; no se puede asignar directamente.");
         }
         request.setCreador(usuarioRepository.findById(captainId)
-                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
-                        org.springframework.http.HttpStatus.UNAUTHORIZED, "Usuario no encontrado.")));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no encontrado.")));
         request.setEquipoLocal(local);
         return create(request);
     }
@@ -146,31 +327,26 @@ public class PartidoServiceImpl implements PartidoService {
         boolean homeCaptain = existente.getEquipoLocal() != null && existente.getEquipoLocal().getCapitan() != null
                 && actorId.equals(existente.getEquipoLocal().getCapitan().getIdUsuario());
         if (!owner && !homeCaptain) {
-            throw new org.springframework.security.access.AccessDeniedException("Solo quien organiza el partido puede editarlo.");
+            throw new AccessDeniedException("Solo quien organiza el partido puede editarlo.");
         }
         Long currentHomeId = existente.getEquipoLocal() == null ? null : existente.getEquipoLocal().getIdEquipo();
         if (obj.getEquipoLocal() == null || obj.getEquipoLocal().getIdEquipo() == null
                 || currentHomeId == null || !currentHomeId.equals(obj.getEquipoLocal().getIdEquipo())) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "No se puede cambiar el equipo que organiza el partido.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se puede cambiar el equipo que organiza el partido.");
         }
         Long currentAwayId = existente.getEquipoVisitante() == null ? null : existente.getEquipoVisitante().getIdEquipo();
         Long requestedAwayId = obj.getEquipoVisitante() == null ? null : obj.getEquipoVisitante().getIdEquipo();
         if (currentAwayId == null && requestedAwayId != null) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "El equipo rival solo se asigna al aceptar un reto.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "El equipo rival solo se asigna al aceptar un reto.");
         }
         if (currentAwayId != null && requestedAwayId != null && !currentAwayId.equals(requestedAwayId)) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "No puedes reemplazar un rival aceptado desde edición.");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No puedes reemplazar un rival aceptado desde edición.");
         }
         if (obj.getEquipoLocal() == null || obj.getEquipoLocal().getIdEquipo() == null) {
             throw new IllegalArgumentException("Debe indicar equipoLocal.");
         }
-        if (obj.getEquipoLocal() != null) {
-            obj.setEquipoLocal(equipoRepository.findById(obj.getEquipoLocal().getIdEquipo())
-                    .orElseThrow(() -> new IllegalArgumentException("No existe equipoLocal con el ID indicado.")));
-        }
+        obj.setEquipoLocal(equipoRepository.findById(obj.getEquipoLocal().getIdEquipo())
+                .orElseThrow(() -> new IllegalArgumentException("No existe equipoLocal con el ID indicado.")));
         obj.setEquipoVisitante(existente.getEquipoVisitante());
         if (obj.getReserva() != null) {
             obj.setReserva(reservaCanchaRepository.findById(obj.getReserva().getIdReserva())
@@ -188,7 +364,6 @@ public class PartidoServiceImpl implements PartidoService {
             obj.setJugadorMvp(usuarioRepository.findById(obj.getJugadorMvp().getIdUsuario())
                     .orElseThrow(() -> new IllegalArgumentException("No existe jugadorMvp con el ID indicado.")));
         }
-        // Preserve the owner; editing the match must not transfer its organizer.
         existente.setEquipoLocal(obj.getEquipoLocal());
         existente.setEquipoVisitante(obj.getEquipoVisitante());
         existente.setReserva(obj.getReserva());

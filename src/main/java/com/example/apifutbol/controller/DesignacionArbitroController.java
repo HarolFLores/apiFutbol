@@ -37,7 +37,7 @@ public class DesignacionArbitroController {
     }
 
     @PostMapping
-    @PreAuthorize("hasAnyRole('CAPITAN','ARBITRO','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<DesignacionArbitro> create(@RequestBody DesignacionArbitro obj) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(obj));
     }
@@ -56,13 +56,13 @@ public class DesignacionArbitroController {
     }
 
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN','ARBITRO','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<DesignacionArbitro> update(@PathVariable Long id, @RequestBody DesignacionArbitro obj) {
         return ResponseEntity.ok(service.update(id, obj));
     }
 
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasAnyRole('CAPITAN','ARBITRO','ADMIN_CANCHA')")
+    @PreAuthorize("isAuthenticated()")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
