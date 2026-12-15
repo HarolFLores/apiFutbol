@@ -8,6 +8,9 @@ import com.example.apifutbol.repository.NotificacionRepository;
 import com.example.apifutbol.repository.PartidoRepository;
 import com.example.apifutbol.repository.PerfilArbitroRepository;
 import com.example.apifutbol.service.DesignacionArbitroService;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -16,9 +19,6 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
-
-import java.time.LocalDateTime;
-import java.time.ZoneId;
 
 @Service
 public class DesignacionArbitroServiceImpl implements DesignacionArbitroService {
@@ -65,6 +65,24 @@ public class DesignacionArbitroServiceImpl implements DesignacionArbitroService 
                 .orElseThrow(() -> new IllegalArgumentException("No existe arbitro con el ID indicado."));
         obj.setArbitro(arbitro);
 
+        if (partido.getArbitro() != null) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Este partido ya tiene un árbitro confirmado.");
+        }
+
+        List<DesignacionArbitro> existentes = repository
+                .findByPartido_IdPartido(partido.getIdPartido(), Pageable.unpaged()).getContent();
+        boolean yaSolicitado = existentes.stream().anyMatch(d ->
+                d.getArbitro() != null
+                        && arbitro.getIdArbitro().equals(d.getArbitro().getIdArbitro())
+                        && (d.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.SOLICITADO
+                        || d.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.ACEPTADO)
+        );
+        if (yaSolicitado) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Ya enviaste una solicitud pendiente a este árbitro para este partido.");
+        }
+
         if (obj.getMontoHonorario() == null) {
             obj.setMontoHonorario(arbitro.getTarifaPorPartido());
         }
@@ -100,20 +118,40 @@ public class DesignacionArbitroServiceImpl implements DesignacionArbitroService 
         String normalized = decision == null ? "" : decision.trim().toUpperCase();
         boolean accepted;
         if ("ACEPTAR".equals(normalized) || "ACEPTADO".equals(normalized)) {
-            designacion.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.ACEPTADO);
             accepted = true;
         } else if ("RECHAZAR".equals(normalized) || "RECHAZADO".equals(normalized)) {
-            designacion.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.RECHAZADO);
             accepted = false;
         } else {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La decisión debe ser ACEPTAR o RECHAZAR.");
         }
 
-        DesignacionArbitro saved = repository.save(designacion);
         Partido partido = designacion.getPartido();
+        if (accepted && partido != null && partido.getArbitro() != null
+                && !designacion.getArbitro().getIdArbitro().equals(partido.getArbitro().getIdArbitro())) {
+            designacion.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.RECHAZADO);
+            repository.save(designacion);
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Otro árbitro ya aceptó dirigir este partido.");
+        }
+
+        designacion.setEstadoAceptacion(accepted
+                ? DesignacionArbitro.EstadoAceptacion.ACEPTADO
+                : DesignacionArbitro.EstadoAceptacion.RECHAZADO);
+        DesignacionArbitro saved = repository.save(designacion);
+
         if (partido != null) {
             if (accepted) {
                 partido.setArbitro(designacion.getArbitro());
+                // Cancelar cualquier otra solicitud pendiente del mismo partido
+                List<DesignacionArbitro> otras = repository
+                        .findByPartido_IdPartido(partido.getIdPartido(), Pageable.unpaged()).getContent();
+                for (DesignacionArbitro otra : otras) {
+                    if (!otra.getIdDesignacion().equals(saved.getIdDesignacion())
+                            && otra.getEstadoAceptacion() == DesignacionArbitro.EstadoAceptacion.SOLICITADO) {
+                        otra.setEstadoAceptacion(DesignacionArbitro.EstadoAceptacion.RECHAZADO);
+                        repository.save(otra);
+                    }
+                }
             } else if (partido.getArbitro() != null
                     && designacion.getArbitro().getIdArbitro().equals(partido.getArbitro().getIdArbitro())) {
                 partido.setArbitro(null);
