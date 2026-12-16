@@ -13,6 +13,10 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class ResenaPostPartidoServiceImpl implements ResenaPostPartidoService {
@@ -157,5 +161,47 @@ public class ResenaPostPartidoServiceImpl implements ResenaPostPartidoService {
     @Override
     public Page<ResenaPostPartido> listarPorEquipoRivalEvaluado(Long idEquipoRivalEvaluado, Pageable pageable) {
         return repository.findByEquipoRivalEvaluado_IdEquipo(idEquipoRivalEvaluado, pageable);
+    }
+
+    @Transactional
+    public ResenaPostPartido calificarArbitro(Long evaluadorId, Long idPartido, Long idArbitro, Byte puntuacion, String comentario) {
+        if (idPartido == null || idArbitro == null || puntuacion == null || puntuacion < 1 || puntuacion > 5) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Indica partido, árbitro y una puntuación de 1 a 5 estrellas.");
+        }
+        var partido = partidoRepository.findById(idPartido)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Partido no encontrado."));
+        var evaluador = usuarioRepository.findById(evaluadorId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Usuario no válido."));
+        var arbitro = perfilArbitroRepository.findById(idArbitro)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Árbitro no encontrado."));
+
+        boolean yaCalifico = repository.findByPartido_IdPartido(idPartido, Pageable.unpaged()).getContent().stream()
+                .anyMatch(r -> r.getEvaluador() != null && evaluadorId.equals(r.getEvaluador().getIdUsuario())
+                        && r.getArbitroEvaluado() != null && idArbitro.equals(r.getArbitroEvaluado().getIdArbitro()));
+        if (yaCalifico) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya calificaste a este árbitro en este partido.");
+        }
+
+        ResenaPostPartido saved = repository.save(ResenaPostPartido.builder()
+                .partido(partido)
+                .evaluador(evaluador)
+                .arbitroEvaluado(arbitro)
+                .puntuacion(puntuacion)
+                .comentario(comentario == null || comentario.isBlank() ? null : comentario.trim())
+                .fechaResena(java.time.LocalDateTime.now(java.time.ZoneId.of("America/Lima")))
+                .build());
+
+        // Recalcular promedio real del árbitro
+        var todas = repository.findByArbitroEvaluado_IdArbitro(idArbitro, Pageable.unpaged()).getContent();
+        if (!todas.isEmpty()) {
+            BigDecimal suma = BigDecimal.ZERO;
+            for (ResenaPostPartido r : todas) {
+                suma = suma.add(BigDecimal.valueOf(r.getPuntuacion()));
+            }
+            BigDecimal promedio = suma.divide(BigDecimal.valueOf(todas.size()), 2, RoundingMode.HALF_UP);
+            arbitro.setCalificacionPromedio(promedio);
+            perfilArbitroRepository.save(arbitro);
+        }
+        return saved;
     }
 }

@@ -265,6 +265,22 @@ public class PartidoController {
         return ResponseEntity.ok(service.listarPorEquipoLocal(idEquipoLocal, pageable));
     }
 
+    @GetMapping("/equipo/{idEquipo}/historial")
+    public ResponseEntity<List<PartyDto>> historialEquipo(@PathVariable Long idEquipo) {
+        var map = new java.util.LinkedHashMap<Long, Partido>();
+        service.listarPorEquipoLocal(idEquipo, Pageable.unpaged()).getContent()
+                .forEach(p -> map.put(p.getIdPartido(), p));
+        service.listarPorEquipoVisitante(idEquipo, Pageable.unpaged()).getContent()
+                .forEach(p -> map.put(p.getIdPartido(), p));
+        List<PartyDto> result = map.values().stream()
+                .sorted(java.util.Comparator.comparing(Partido::getFechaPartido, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder()))
+                        .thenComparing(Partido::getHoraPartido, java.util.Comparator.nullsLast(java.util.Comparator.reverseOrder())))
+                .map(p -> PartyDto.from(p, false))
+                .toList();
+        return ResponseEntity.ok(result);
+    }
+
+
     @GetMapping("/equipo-visitante/{idEquipoVisitante}")
     public ResponseEntity<Page<Partido>> listarPorEquipoVisitante(
             @PathVariable Long idEquipoVisitante,

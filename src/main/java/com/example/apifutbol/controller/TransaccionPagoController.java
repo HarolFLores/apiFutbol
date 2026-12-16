@@ -10,6 +10,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import java.math.BigDecimal;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 @RestController
 @RequestMapping("/transacciones-pago")
@@ -59,4 +62,22 @@ public class TransaccionPagoController {
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
         return ResponseEntity.ok(service.listarPorUsuario(idUsuario, pageable));
     }
+
+    public record RefereeWithdrawRequest(BigDecimal monto, String metodoPago, String telefonoDestino) {}
+
+    @PostMapping("/retiro-arbitro")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<TransaccionPago> retirarHonorariosArbitro(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody RefereeWithdrawRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                service.retirarHonorariosArbitro(
+                        Long.valueOf(jwt.getSubject()),
+                        request == null ? null : request.monto(),
+                        request == null ? null : request.metodoPago(),
+                        request == null ? null : request.telefonoDestino()
+                )
+        );
+    }
+
 }

@@ -79,4 +79,54 @@ public class NotificacionServiceImpl implements NotificacionService {
     public Page<Notificacion> listarPorUsuarioDestino(Long idUsuarioDestino, Pageable pageable) {
         return repository.findByUsuarioDestino_IdUsuario(idUsuarioDestino, pageable);
     }
+
+    private static final java.util.Set<Notificacion.TipoNotificacion> TIPOS_CON_ACCION = java.util.Set.of(
+            Notificacion.TipoNotificacion.RETO_RECIBIDO,
+            Notificacion.TipoNotificacion.DESIGNACION_ARBITRAL,
+            Notificacion.TipoNotificacion.INSCRIPCION_TORNEO
+    );
+
+    @Transactional
+    public Notificacion marcarComoLeida(Long userId, Long idNotificacion) {
+        Notificacion n = this.findById(idNotificacion);
+        if (n.getUsuarioDestino() == null || !userId.equals(n.getUsuarioDestino().getIdUsuario())) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.FORBIDDEN, "No puedes modificar esta notificación.");
+        }
+        n.setLeido(true);
+        return repository.save(n);
+    }
+
+    @Transactional
+    public int marcarAvisosComoLeidos(Long userId) {
+        var zonaLima = java.time.ZoneId.of("America/Lima");
+        var ahora = java.time.LocalDateTime.now(zonaLima);
+        var hace48Horas = ahora.minusHours(48);
+
+        var lista = repository.findByUsuarioDestino_IdUsuario(userId, Pageable.unpaged()).getContent();
+        int count = 0;
+
+        for (Notificacion n : lista) {
+            boolean esConAccion = TIPOS_CON_ACCION.contains(n.getTipoNotificacion());
+            if (esConAccion) {
+                continue;
+            }
+
+            boolean yaEstabaLeida = Boolean.TRUE.equals(n.getLeido());
+            boolean esAntigua = n.getFechaCreacion() != null && n.getFechaCreacion().isBefore(hace48Horas);
+
+            if (!yaEstabaLeida) {
+                n.setLeido(true);
+                repository.save(n);
+                count++;
+            }
+
+            if (yaEstabaLeida && esAntigua) {
+                repository.delete(n);
+            }
+        }
+        return count;
+    }
+
+
 }

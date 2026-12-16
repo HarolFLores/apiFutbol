@@ -67,13 +67,16 @@ public class PartidoServiceImpl implements PartidoService {
     @Autowired
     private TournamentLifecycleService tournamentLifecycleService;
 
+    @Autowired
+    private com.example.apifutbol.repository.NotificacionRepository notificacionRepository;
+
     @Transactional(readOnly = true)
     @Override
     public Page<Partido> findAll(Pageable pageable) {
         return repository.findAll(pageable);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Page<Partido> findPublished(Pageable pageable) {
         var lima = java.time.ZoneId.of("America/Lima");
         return repository.findPublishedUpcoming(
@@ -84,7 +87,7 @@ public class PartidoServiceImpl implements PartidoService {
                 pageable);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public Page<Partido> findVisibleUpcoming(Long creatorId, Pageable pageable) {
         var lima = java.time.ZoneId.of("America/Lima");
         return repository.findVisibleUpcoming(
@@ -463,5 +466,65 @@ public class PartidoServiceImpl implements PartidoService {
     @Override
     public Page<Partido> listarPorJugadorMvp(Long idJugadorMvp, Pageable pageable) {
         return repository.findByJugadorMvp_IdUsuario(idJugadorMvp, pageable);
+    }
+
+    @Transactional
+    public void cancelarPartidosVencidosSinRival() {
+        var lima = java.time.ZoneId.of("America/Lima");
+        var ahora = java.time.LocalDateTime.now(lima);
+
+        var pendientes = repository.findAll().stream()
+                .filter(p -> p.getEstadoPartido() == Partido.EstadoPartido.BUSCANDO_RIVAL
+                        && p.getEquipoVisitante() == null
+                        && p.getFechaPartido() != null
+                        && p.getHoraPartido() != null)
+                .toList();
+
+        for (Partido p : pendientes) {
+            var inicio = java.time.LocalDateTime.of(p.getFechaPartido(), p.getHoraPartido());
+            if (!inicio.isAfter(ahora)) {
+                p.setEstadoPartido(Partido.EstadoPartido.CANCELADO);
+                p.setMensajeEstado("Cancelado automáticamente por falta de rival.");
+                repository.save(p);
+
+                // Liberar la reserva de cancha al instante
+                var reserva = p.getReserva();
+                if (reserva != null && reserva.getEstadoReserva() != com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CANCELADA) {
+                    reserva.setEstadoReserva(com.example.apifutbol.entity.ReservaCancha.EstadoReserva.CANCELADA);
+                    reservaCanchaRepository.save(reserva);
+
+                    // Notificar al dueño de la sede que el horario quedó libre
+                    var cancha = reserva.getCancha();
+                    var propietario = (cancha != null && cancha.getLocal() != null) ? cancha.getLocal().getPropietario() : null;
+                    if (propietario != null) {
+                        notificacionRepository.save(com.example.apifutbol.entity.Notificacion.builder()
+                                .usuarioDestino(propietario)
+                                .titulo("Horario liberado: sin rival")
+                                .cuerpo("El partido \"" + (p.getNombrePartido() != null ? p.getNombrePartido() : "Partido #" + p.getIdPartido())
+                                        + "\" fue cancelado por falta de rival. El horario de " + p.getHoraPartido().toString().substring(0, 5)
+                                        + " en " + cancha.getNombreCancha() + " quedó libre.")
+                                .tipoNotificacion(com.example.apifutbol.entity.Notificacion.TipoNotificacion.SISTEMA)
+                                .rutaNavegacion("court_management")
+                                .leido(false)
+                                .fechaCreacion(ahora)
+                                .build());
+                    }
+                }
+
+                // Notificar al organizador del partido
+                if (p.getCreador() != null) {
+                    notificacionRepository.save(com.example.apifutbol.entity.Notificacion.builder()
+                            .usuarioDestino(p.getCreador())
+                            .titulo("Partido cancelado sin rival")
+                            .cuerpo("Llegó la hora de inicio de \"" + (p.getNombrePartido() != null ? p.getNombrePartido() : "tu partido")
+                                    + "\" sin rival confirmado. El partido se canceló y la cancha fue liberada.")
+                            .tipoNotificacion(com.example.apifutbol.entity.Notificacion.TipoNotificacion.SISTEMA)
+                            .rutaNavegacion("match_detail/" + p.getIdPartido())
+                            .leido(false)
+                            .fechaCreacion(ahora)
+                            .build());
+                }
+            }
+        }
     }
 }

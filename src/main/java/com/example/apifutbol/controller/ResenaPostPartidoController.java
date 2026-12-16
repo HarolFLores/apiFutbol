@@ -10,6 +10,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
 
 @RestController
 @RequestMapping("/resenas-post-partido")
@@ -95,4 +97,23 @@ public class ResenaPostPartidoController {
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
         return ResponseEntity.ok(service.listarPorEquipoRivalEvaluado(idEquipoRivalEvaluado, pageable));
     }
+
+    public record RateRefereeRequest(Long idPartido, Long idArbitro, Byte puntuacion, String comentario) {}
+
+    @PostMapping("/calificar-arbitro")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ResenaPostPartido> calificarArbitro(
+            @AuthenticationPrincipal Jwt jwt,
+            @RequestBody RateRefereeRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(
+                service.calificarArbitro(
+                        Long.valueOf(jwt.getSubject()),
+                        request == null ? null : request.idPartido(),
+                        request == null ? null : request.idArbitro(),
+                        request == null ? null : request.puntuacion(),
+                        request == null ? null : request.comentario()
+                )
+        );
+    }
+
 }

@@ -71,4 +71,20 @@ public class NotificacionController {
         Pageable pageable = PageRequest.of(pageNumber, pageSize);
         return ResponseEntity.ok(service.listarPorUsuarioDestino(Long.valueOf(jwt.getSubject()), pageable));
     }
+
+    @PutMapping("/{id}/leer")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<Notificacion> marcarComoLeida(
+            @AuthenticationPrincipal Jwt jwt,
+            @PathVariable Long id) {
+        return ResponseEntity.ok(service.marcarComoLeida(Long.valueOf(jwt.getSubject()), id));
+    }
+
+    @PutMapping("/mis/leer-todas")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<java.util.Map<String, Integer>> marcarAvisosComoLeidos(
+            @AuthenticationPrincipal Jwt jwt) {
+        int actualizadas = service.marcarAvisosComoLeidos(Long.valueOf(jwt.getSubject()));
+        return ResponseEntity.ok(java.util.Map.of("actualizadas", actualizadas));
+    }
 }
